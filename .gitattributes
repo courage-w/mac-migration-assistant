@@ -1,0 +1,6 @@
+# Windows batch files break with LF endings; shell scripts break with CRLF.
+* text=auto
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.sh  text eol=lf
