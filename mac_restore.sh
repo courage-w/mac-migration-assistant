@@ -53,6 +53,7 @@ mac_restore.sh: restore a Windows backup made by Mac Migration Assistant
                        Configs, Browser_Profiles, Media_Docs, Game_Saves. Or item types:
                        ssh, gnupg, dotfiles, vscode, firefox, chromium, minecraft-java ...
   --copy               Copy out of the backup instead of moving (needs twice the space)
+  --move               Move even from an external drive
   --skip-verify        Don't check checksums
   --verify-only        Check checksums, then stop
   --dry-run            Show what would happen; change nothing
@@ -61,14 +62,22 @@ mac_restore.sh: restore a Windows backup made by Mac Migration Assistant
 EOF
 }
 
+# Options that take a value. Refuse a missing one: a bare `shift 2` on the last
+# argument fails silently in bash and the loop never ends.
+need() {
+  case "${2:-}" in
+    ""|-*) echo "$1 needs a value" >&2; usage >&2; exit 2 ;;
+  esac
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --pull)          PULL_TARGET="${2:-}"; shift 2 ;;
-    --remote)        PULL_REMOTE="${2:-}"; shift 2 ;;
-    --into)          PULL_PARENT="${2:-}"; shift 2 ;;
-    --dir)           DIR="${2:-}"; shift 2 ;;
-    --projects-dir)  PROJECTS_DIR="${2:-}"; shift 2 ;;
-    --only)          ONLY=",${2:-},"; shift 2 ;;
+    --pull)          need "$@"; PULL_TARGET="$2"; shift 2 ;;
+    --remote)        need "$@"; PULL_REMOTE="$2"; shift 2 ;;
+    --into)          need "$@"; PULL_PARENT="$2"; shift 2 ;;
+    --dir)           need "$@"; DIR="$2"; shift 2 ;;
+    --projects-dir)  need "$@"; PROJECTS_DIR="$2"; shift 2 ;;
+    --only)          need "$@"; ONLY=",$(printf '%s' "$2" | tr -d ' '),"; shift 2 ;;
     --copy)          MODE="copy"; shift ;;
     --move)          MODE="move"; shift ;;
     --skip-verify)   VERIFY=0; shift ;;
@@ -198,12 +207,13 @@ xfer() {
   fi
 }
 
-count_files() { find "$1" -type f 2>/dev/null | wc -l | tr -d ' '; }
+count_files() { find "$1" \( -type f -o -type l \) 2>/dev/null | wc -l | tr -d ' '; }
 
 place_file() {
   local src="$1" dst="$2" alt
-  if [ -e "$dst" ]; then
-    if cmp -s "$src" "$dst"; then
+  if [ -e "$dst" ] || [ -L "$dst" ]; then
+    if { [ -L "$src" ] && [ "$(readlink "$src")" = "$(readlink "$dst" 2>/dev/null)" ]; } ||
+       { [ ! -L "$src" ] && [ ! -L "$dst" ] && cmp -s "$src" "$dst"; }; then
       SAME=$((SAME + 1))
       [ "$MODE" = move ] && rm -f "$src"
       return 0
@@ -225,7 +235,7 @@ merge_dir() {
   local src="$1" dst="$2" f
   while IFS= read -r -d '' f; do
     place_file "$f" "$dst/${f#"$src"/}"
-  done < <(find "$src" -type f -print0 2>/dev/null)
+  done < <(find "$src" \( -type f -o -type l \) -print0 2>/dev/null)
   [ "$MODE" = move ] && find "$src" -depth -type d -empty -exec rmdir {} \; 2>/dev/null
   return 0
 }
@@ -358,7 +368,8 @@ restore_dotfiles() {
         place "$f" "$HOME/$name"
         later "macOS uses zsh. Your Git Bash files ($name) are in ~; copy what you need into ~/.zshrc." ;;
       .netrc|.git-credentials|.pypirc|.npmrc)
-        place "$f" "$HOME/$name" && [ "$DRY" = 0 ] && chmod 600 "$HOME/$name" 2>/dev/null ;;
+        # Secrets: lock down both the restored file and any "(from Windows)" copy.
+        place "$f" "$HOME/$name" && [ "$DRY" = 0 ] && chmod 600 "$HOME/$name" ${LAST_CONFLICT:+"$LAST_CONFLICT"} 2>/dev/null ;;
       *)
         place "$f" "$HOME/$name" ;;
     esac
@@ -474,7 +485,7 @@ restore_editor() {   # SRC  AppSupportName  cli-name  app-bundle-cli  manifest-n
 restore_fonts() {
   local src="$1" f n=0 skipped=0
   while IFS= read -r -d '' f; do
-    case "$(printf '%s' "$f" | tr 'A-Z' 'a-z')" in
+    case "$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')" in
       *.ttf|*.otf|*.ttc|*.otc) place "$f" "$HOME/Library/Fonts/$(basename "$f")" && n=$((n + 1)) ;;
       *) skipped=$((skipped + 1)) ;;
     esac
@@ -742,7 +753,11 @@ restore_entry() {   # hint rel label original
     case "$hint" in
       dotfiles|ssh|gnupg|cloud-cli|prism)
         scratch="$(mktemp -d "${TMPDIR:-/tmp}/mmr.XXXXXX")"
-        cp -pR "$src" "$scratch/" && src="$scratch/$(basename "$src")" && MODE=move ;;
+        if cp -pR "$src" "$scratch/" 2>>"$LOG"; then
+          src="$scratch/$(basename "$src")"; MODE=move
+        else
+          rm -rf "$scratch"; fail "$label: couldn't make a working copy (disk full?); skipped"; return 0
+        fi ;;
     esac
   fi
   case "$hint" in
@@ -991,7 +1006,7 @@ pull_backup() {
     printf '\r%60s\r' ""
   fi
   ssh "${SSH_OPTS[@]}" -O exit "$PULL_TARGET" >/dev/null 2>&1
-  [ "$rc" -eq 0 ] || die "The copy stopped early (code $rc). Run the same command again; it resumes by overwriting partial files."
+  [ "$rc" -eq 0 ] || die "The copy stopped early (code $rc). Run the same command again to start the download over."
   ok "Downloaded to $(pretty "$dest")"
   DIR="$dest"
 }

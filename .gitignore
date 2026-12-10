@@ -1,0 +1,35 @@
+# Backups and anything produced by a run: these hold personal files, keys and tokens.
+mac_migration_backup/
+*.backup/
+restore.log
+.restore-state
+app.log
+app-log-copy.txt
+debug-output.txt
+Brewfile
+MANIFEST.sha256
+restore-map.tsv
+transfer-size.txt
+MIGRATION_REPORT.md
+
+# Secrets that must never be committed, even by accident
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+id_ecdsa*
+.netrc
+.git-credentials
+
+# OS and editor junk
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+.vscode/
+.idea/
+*.swp
+*~

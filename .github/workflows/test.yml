@@ -1,0 +1,16 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  mac-restore:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]   # macOS runs the stock bash 3.2 the script targets
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install shellcheck
+        run: if [ "$RUNNER_OS" = macOS ]; then brew install shellcheck; else sudo apt-get install -y shellcheck; fi
+      - name: Tests
+        run: /bin/bash tests/test_mac_restore.sh
