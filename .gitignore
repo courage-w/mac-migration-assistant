@@ -33,3 +33,6 @@ $RECYCLE.BIN/
 .idea/
 *.swp
 *~
+
+# Vercel
+.vercel/

@@ -147,6 +147,10 @@ CI runs all three on Ubuntu, macOS (stock bash 3.2) and Windows (PowerShell 5.1)
 
 Two constraints keep the scripts running on a fresh machine. `migrate.sh` must stay bash 3.2-safe: no associative arrays, `mapfile` or `${var,,}`, and no GNU-only flags. `migrate.ps1` must stay plain ASCII and PowerShell 5.1-safe: no `??`, ternaries or `&&`.
 
+## Website
+
+`site/index.html` is the product page: one static file, no build step. `vercel.json` points Vercel at it, so importing the repo on Vercel deploys it as is.
+
 ## License
 
 MIT
