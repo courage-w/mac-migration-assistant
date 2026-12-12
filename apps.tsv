@@ -1,0 +1,117 @@
+# One app per line, matched across operating systems. Tab separated; "-" = none.
+#   winget:  Windows package IDs; "|" between alternatives, "*" wildcard. The first
+#            ID without a wildcard is the one installed on a Windows target.
+#   brew:    Homebrew formula, or cask:NAME
+#   flatpak: Flathub app ID
+#   linux:   native package name, or per-manager names: apt=X dnf=Y pacman=Z
+# Same-OS migrations don't need this table: they reinstall the exact list.
+key	label	winget	brew	flatpak	linux
+chrome	Google Chrome	Google.Chrome	cask:google-chrome	com.google.Chrome	-
+firefox	Firefox	Mozilla.Firefox	cask:firefox	org.mozilla.firefox	firefox
+brave	Brave	Brave.Brave	cask:brave-browser	com.brave.Browser	-
+edge	Microsoft Edge	Microsoft.Edge	cask:microsoft-edge	com.microsoft.Edge	-
+vivaldi	Vivaldi	VivaldiTechnologies.Vivaldi	cask:vivaldi	com.vivaldi.Vivaldi	-
+opera	Opera	Opera.Opera	cask:opera	com.opera.Opera	-
+operagx	Opera GX	Opera.OperaGX	cask:opera-gx	-	-
+arc	Arc	TheBrowserCompany.Arc	cask:arc	-	-
+zen	Zen Browser	Zen-Team.Zen-Browser	cask:zen	app.zen_browser.zen	-
+thunderbird	Thunderbird	Mozilla.Thunderbird	cask:thunderbird	org.mozilla.Thunderbird	thunderbird
+vscode	Visual Studio Code	Microsoft.VisualStudioCode	cask:visual-studio-code	com.visualstudio.code	-
+vscode-insiders	VS Code Insiders	Microsoft.VisualStudioCode.Insiders	cask:visual-studio-code@insiders	-	-
+cursor	Cursor	Anysphere.Cursor	cask:cursor	-	-
+vscodium	VSCodium	VSCodium.VSCodium	cask:vscodium	com.vscodium.codium	-
+sublime	Sublime Text	SublimeHQ.SublimeText.4|SublimeHQ.SublimeText.*	cask:sublime-text	com.sublimetext.three	-
+git	Git	Git.Git	git	-	git
+gh	GitHub CLI	GitHub.cli	gh	-	gh
+github-desktop	GitHub Desktop	GitHub.GitHubDesktop	cask:github	io.github.shiftey.Desktop	-
+gitkraken	GitKraken	Axosoft.GitKraken	cask:gitkraken	com.axosoft.GitKraken	-
+powershell	PowerShell	Microsoft.PowerShell	cask:powershell	-	-
+node	Node.js	OpenJS.NodeJS.LTS|OpenJS.NodeJS*	node	-	apt=nodejs dnf=nodejs pacman=nodejs
+nvm	nvm	CoreyButler.NVMforWindows	nvm	-	-
+fnm	fnm	Schniz.fnm	fnm	-	-
+pnpm	pnpm	pnpm.pnpm	pnpm	-	-
+yarn	Yarn	Yarn.Yarn	yarn	-	-
+bun	Bun	Oven-sh.Bun	oven-sh/bun/bun	-	-
+deno	Deno	DenoLand.Deno	deno	-	-
+python	Python	Python.Python.3.13|Python.Python.3*	python	-	apt=python3 dnf=python3 pacman=python
+uv	uv	astral-sh.uv	uv	-	-
+miniconda	Miniconda	Anaconda.Miniconda3	cask:miniconda	-	-
+rustup	Rust (rustup)	Rustlang.Rustup	rustup	-	apt=rustup dnf=rustup pacman=rustup
+go	Go	GoLang.Go	go	-	apt=golang dnf=golang pacman=go
+java	Java (Temurin)	EclipseAdoptium.Temurin.21.JDK|EclipseAdoptium.Temurin.*|Oracle.JDK.*|Microsoft.OpenJDK.*	cask:temurin	-	apt=default-jdk dnf=java-latest-openjdk pacman=jdk-openjdk
+dotnet	.NET SDK	Microsoft.DotNet.SDK.8|Microsoft.DotNet.SDK.*	cask:dotnet-sdk	-	apt=dotnet-sdk-8.0 dnf=dotnet-sdk-8.0 pacman=dotnet-sdk
+docker	Docker	Docker.DockerDesktop	cask:docker	-	apt=docker.io dnf=moby-engine pacman=docker
+podman-desktop	Podman Desktop	RedHat.Podman-Desktop	cask:podman-desktop	io.podman_desktop.PodmanDesktop	-
+terraform	Terraform	Hashicorp.Terraform	hashicorp/tap/terraform	-	-
+kubectl	kubectl	Kubernetes.kubectl	kubectl	-	pacman=kubectl
+helm	Helm	Helm.Helm	helm	-	pacman=helm
+awscli	AWS CLI	Amazon.AWSCLI	awscli	-	apt=awscli pacman=aws-cli-v2
+azure-cli	Azure CLI	Microsoft.AzureCLI	azure-cli	-	pacman=azure-cli
+gcloud	Google Cloud CLI	Google.CloudSDK	cask:gcloud-cli	-	-
+jetbrains-toolbox	JetBrains Toolbox	JetBrains.Toolbox	cask:jetbrains-toolbox	-	-
+idea-ce	IntelliJ IDEA Community	JetBrains.IntelliJIDEA.Community|JetBrains.IntelliJIDEA.Community*	cask:intellij-idea-ce	com.jetbrains.IntelliJ-IDEA-Community	-
+idea	IntelliJ IDEA Ultimate	JetBrains.IntelliJIDEA.Ultimate|JetBrains.IntelliJIDEA.Ultimate*	cask:intellij-idea	com.jetbrains.IntelliJ-IDEA-Ultimate	-
+pycharm-ce	PyCharm Community	JetBrains.PyCharm.Community|JetBrains.PyCharm.Community*	cask:pycharm-ce	com.jetbrains.PyCharm-Community	-
+pycharm	PyCharm Professional	JetBrains.PyCharm.Professional|JetBrains.PyCharm.Professional*	cask:pycharm	com.jetbrains.PyCharm-Professional	-
+webstorm	WebStorm	JetBrains.WebStorm|JetBrains.WebStorm*	cask:webstorm	com.jetbrains.WebStorm	-
+rider	Rider	JetBrains.Rider|JetBrains.Rider*	cask:rider	com.jetbrains.Rider	-
+clion	CLion	JetBrains.CLion|JetBrains.CLion*	cask:clion	com.jetbrains.CLion	-
+goland	GoLand	JetBrains.GoLand|JetBrains.GoLand*	cask:goland	com.jetbrains.GoLand	-
+datagrip	DataGrip	JetBrains.DataGrip|JetBrains.DataGrip*	cask:datagrip	com.jetbrains.DataGrip	-
+android-studio	Android Studio	Google.AndroidStudio	cask:android-studio	com.google.AndroidStudio	-
+postman	Postman	Postman.Postman	cask:postman	com.getpostman.Postman	-
+insomnia	Insomnia	Insomnia.Insomnia	cask:insomnia	rest.insomnia.Insomnia	-
+bruno	Bruno	Bruno.Bruno	cask:bruno	com.usebruno.Bruno	-
+dbeaver	DBeaver	dbeaver.dbeaver	cask:dbeaver-community	io.dbeaver.DBeaverCommunity	-
+wireshark	Wireshark	Wireshark.Wireshark|WiresharkFoundation.Wireshark	cask:wireshark-app	org.wireshark.Wireshark	apt=wireshark dnf=wireshark pacman=wireshark-qt
+nmap	Nmap	Insecure.Nmap	nmap	-	nmap
+filezilla	FileZilla	TimKosse.FileZilla.Client	cask:filezilla	org.filezillaproject.Filezilla	filezilla
+winscp	WinSCP / Cyberduck	WinSCP.WinSCP	cask:cyberduck	-	-
+notepadpp	Notepad++ / CotEditor	Notepad++.Notepad++	cask:coteditor	-	-
+obsidian	Obsidian	Obsidian.Obsidian	cask:obsidian	md.obsidian.Obsidian	-
+notion	Notion	Notion.Notion	cask:notion	-	-
+discord	Discord	Discord.Discord	cask:discord	com.discordapp.Discord	-
+slack	Slack	SlackTechnologies.Slack	cask:slack	com.slack.Slack	-
+zoom	Zoom	Zoom.Zoom	cask:zoom	us.zoom.Zoom	-
+teams	Microsoft Teams	Microsoft.Teams	cask:microsoft-teams	-	-
+telegram	Telegram	Telegram.TelegramDesktop	cask:telegram	org.telegram.desktop	-
+signal	Signal	OpenWhisperSystems.Signal	cask:signal	org.signal.Signal	-
+spotify	Spotify	Spotify.Spotify	cask:spotify	com.spotify.Client	-
+steam	Steam	Valve.Steam	cask:steam	com.valvesoftware.Steam	-
+epic	Epic Games / Heroic	EpicGames.EpicGamesLauncher	cask:epic-games	com.heroicgameslauncher.hgl	-
+gog	GOG Galaxy	GOG.Galaxy	cask:gog-galaxy	-	-
+minecraft	Minecraft Launcher	Mojang.MinecraftLauncher	cask:minecraft	com.mojang.Minecraft	-
+prism	Prism Launcher	PrismLauncher.PrismLauncher	cask:prismlauncher	org.prismlauncher.PrismLauncher	-
+dolphin	Dolphin Emulator	DolphinEmulator.Dolphin	cask:dolphin	org.DolphinEmu.dolphin-emu	-
+retroarch	RetroArch	Libretro.RetroArch	cask:retroarch	org.libretro.RetroArch	-
+pcsx2	PCSX2	PCSX2Team.PCSX2	cask:pcsx2	net.pcsx2.PCSX2	-
+obs	OBS Studio	OBSProject.OBSStudio	cask:obs	com.obsproject.Studio	-
+vlc	VLC	VideoLAN.VLC	cask:vlc	org.videolan.VLC	vlc
+handbrake	HandBrake	HandBrake.HandBrake	cask:handbrake-app	fr.handbrake.ghb	-
+audacity	Audacity	Audacity.Audacity	cask:audacity	org.audacityteam.Audacity	-
+blender	Blender	BlenderFoundation.Blender	cask:blender	org.blender.Blender	-
+gimp	GIMP	GIMP.GIMP.3|GIMP.GIMP*	cask:gimp	org.gimp.GIMP	-
+inkscape	Inkscape	Inkscape.Inkscape	cask:inkscape	org.inkscape.Inkscape	-
+krita	Krita	KDE.Krita	cask:krita	org.kde.krita	-
+figma	Figma	Figma.Figma	cask:figma	-	-
+7zip	7-Zip / Keka	7zip.7zip|RARLab.WinRAR	cask:keka	-	apt=p7zip-full dnf=p7zip pacman=7zip
+bitwarden	Bitwarden	Bitwarden.Bitwarden	cask:bitwarden	com.bitwarden.desktop	-
+1password	1Password	AgileBits.1Password	cask:1password	-	-
+keepassxc	KeePassXC	KeePassXCTeam.KeePassXC|DominikReichl.KeePass	cask:keepassxc	org.keepassxc.KeePassXC	keepassxc
+dropbox	Dropbox	Dropbox.Dropbox	cask:dropbox	com.dropbox.Client	-
+google-drive	Google Drive	Google.GoogleDrive	cask:google-drive	-	-
+onedrive	OneDrive	Microsoft.OneDrive	cask:onedrive	-	-
+office	Microsoft Office	Microsoft.Office	cask:microsoft-office	-	-
+acrobat	Adobe Acrobat Reader	Adobe.Acrobat.Reader.64-bit|Adobe.Acrobat.Reader.*	cask:adobe-acrobat-reader	-	-
+qbittorrent	qBittorrent	qBittorrent.qBittorrent	cask:qbittorrent	org.qbittorrent.qBittorrent	qbittorrent
+teamviewer	TeamViewer	TeamViewer.TeamViewer	cask:teamviewer	-	-
+anydesk	AnyDesk	AnyDesk.AnyDesk	cask:anydesk	com.anydesk.Anydesk	-
+parsec	Parsec	Parsec.Parsec	cask:parsec	com.parsecgaming.parsec	-
+tailscale	Tailscale	Tailscale.Tailscale	cask:tailscale-app	-	tailscale
+protonvpn	Proton VPN	Proton.ProtonVPN	cask:protonvpn	-	-
+nordvpn	NordVPN	NordSecurity.NordVPN	cask:nordvpn	-	-
+screenshot	ShareX / Shottr / Flameshot	ShareX.ShareX	cask:shottr	org.flameshot.Flameshot	flameshot
+launcher	PowerToys / Raycast	Microsoft.PowerToys	cask:raycast	-	-
+terminal	Windows Terminal / Ghostty	Microsoft.WindowsTerminal	cask:ghostty	-	-
+logi-ghub	Logitech G HUB	Logitech.GHUB	cask:logitech-g-hub	-	-
+logi-options	Logi Options+	Logitech.OptionsPlus	cask:logi-options+	-	-

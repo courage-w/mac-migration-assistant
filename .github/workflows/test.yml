@@ -3,14 +3,40 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  mac-restore:
+  unix:
+    # Every macOS/Linux direction. macOS runs the stock bash 3.2 the script targets.
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]   # macOS runs the stock bash 3.2 the script targets
+        os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Install shellcheck
         run: if [ "$RUNNER_OS" = macOS ]; then brew install shellcheck; else sudo apt-get install -y shellcheck; fi
-      - name: Tests
-        run: /bin/bash tests/test_mac_restore.sh
+      - name: migrate.sh tests
+        run: /bin/bash tests/test_migrate.sh
+
+  cross:
+    # Directions to and from Windows, with migrate.ps1 under PowerShell 7 playing the PC.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cross-OS tests
+        run: bash tests/test_cross.sh
+
+  windows:
+    # The real thing: Windows PowerShell 5.1, robocopy, icacls, long paths.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          $r = Invoke-ScriptAnalyzer -Path migrate.ps1, tests/test_migrate.ps1 -Severity Error
+          $r | Format-Table -AutoSize
+          if ($r) { exit 1 }
+      - name: migrate.ps1 tests
+        shell: powershell
+        run: .\tests\test_migrate.ps1

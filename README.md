@@ -1,126 +1,151 @@
-# Mac Migration Assistant
+# Migration Assistant
 
-Moves a developer's life from a Windows PC to a Mac: SSH and GPG keys, git and shell config, VS Code / Cursor settings and extensions, code projects, browser profiles, documents and media, game saves, and a Homebrew list of the Mac versions of your Windows apps.
+Moves a developer's setup between Windows, macOS and Linux, in any direction: SSH and GPG keys, git and shell config, editor settings and extensions, code projects, Firefox profiles, browser bookmarks, fonts, documents and media, game saves, and a list of your apps matched to the new OS.
 
-There are two halves. The Windows app scans the PC and writes a backup folder. `mac_restore.sh` runs on the Mac, checks every file against its checksum, and puts each thing where macOS expects it.
+There are two scripts and one backup format. `migrate.sh` runs on macOS and Linux, `migrate.ps1` on Windows. Each one backs up the computer it runs on and restores a backup made by either of them. Every backup carries both scripts, so the new computer needs nothing but the backup folder.
 
-Nothing on the Mac is overwritten. When a file already exists with different contents, the Windows copy lands beside it as `name (from Windows).ext`.
+Nothing on the new computer is overwritten. When a file already exists with different contents, the incoming copy lands beside it as `name (from Mac).ext`.
+
+|  | to Windows | to macOS | to Linux |
+|---|:-:|:-:|:-:|
+| **from Windows** | ✓ | ✓ | ✓ |
+| **from macOS** | ✓ | ✓ | ✓ |
+| **from Linux** | ✓ | ✓ | ✓ |
 
 ## Quick start
 
-On the PC:
+**1. On the old computer**, download this repo and back up:
 
-1. Download this repo and unzip it anywhere.
-2. Double-click `Start_Mac_Migration_Assistant.cmd`. Windows PowerShell 5.1 (built into Windows 10 and 11) is all it needs.
-3. Scan, pick what to bring, and let it write the backup (by default `C:\Users\<you>\mac_migration_backup`).
+- Windows: double-click `Migrate.cmd` and choose 1.
+- macOS or Linux: `bash migrate.sh backup`
 
-On the Mac, either pull the backup straight over the network:
+The backup goes to `migration_backup` in your home folder.
+
+**2. Move the backup** to the new computer: USB drive, network share, or pull it over SSH (below).
+
+**3. On the new computer**, restore from inside the backup folder:
+
+- Windows: double-click `Migrate.cmd` in the backup folder.
+- macOS or Linux: `bash migrate.sh restore` in the backup folder.
+
+Try `--dry-run` (`-DryRun` on Windows) first to see every move before it happens.
+
+### Pulling over the network
+
+From a Mac or Linux PC:
 
 ```bash
-bash mac_restore.sh --pull you@PC-NAME.local --remote "C:/Users/you/mac_migration_backup"
+bash migrate.sh restore --pull you@old-pc.local --remote "C:/Users/you/migration_backup"
 ```
 
-or copy the backup folder over (USB drive, AirDrop, cloud) and run the copy of the script inside it:
+From Windows:
 
-```bash
-bash ~/mac_migration_backup/mac_restore.sh
+```powershell
+powershell -ExecutionPolicy Bypass -File migrate.ps1 restore -Pull you@old-mac.local -Remote /Users/you/migration_backup
 ```
 
-Try `--dry-run` first if you want to see every move before it happens.
+The old computer needs an SSH server: on Windows, OpenSSH Server (the backup prints the command to turn it on); on a Mac, System Settings › General › Sharing › Remote Login; on Linux, `openssh-server`.
 
 ## Prerequisites
 
-| Where | What | Why |
+| OS | Needs | Optional |
 |---|---|---|
-| PC | Windows 10/11 with Windows PowerShell 5.1 | Runs the scanner and backup |
-| PC | OpenSSH Server (Settings › System › Optional features) | Only for `--pull` |
-| Mac | macOS with its stock bash 3.2 | Nothing to install |
-| Mac | Xcode Command Line Tools (`xcode-select --install`) | Optional: fixes up git repos (exec bits, symlinks, `core.*` settings) |
-| Mac | Homebrew | Optional: installs the generated `Brewfile` |
+| Windows 10/11 | Windows PowerShell 5.1 (built in) | winget for app installs, Git for repo fix-ups |
+| macOS | bash 3.2 (built in) | Command Line Tools (`xcode-select --install`) for repo fix-ups, Homebrew for app installs |
+| Linux | bash, tar, coreutils | flatpak and your package manager for app installs, git |
 
-## mac_restore.sh options
+## Options
 
 ```
---pull USER@HOST     Download the backup from the PC over SSH first
---remote PATH        Backup folder on the PC, e.g. "C:/Users/you/mac_migration_backup"
---into PATH          Where to download it on the Mac (default: your home folder)
---dir PATH           Restore from this backup folder instead of the script's folder
---projects-dir PATH  Where code projects go (default: ~/Projects)
---only LIST          Only restore these, comma separated (see below)
---copy               Copy out of the backup instead of moving (needs twice the space)
---move               Move even from an external drive
---skip-verify        Don't check checksums
---verify-only        Check checksums, then stop
---dry-run, -n        Show what would happen; change nothing
---yes, -y            Accept the default answer to every question
+migrate.sh backup  [--out PATH] [--projects PATHS] [--only LIST] [--dry-run] [--yes]
+migrate.sh restore [--dir PATH | --pull USER@HOST --remote PATH [--into PATH]]
+                   [--projects-dir PATH] [--only LIST] [--copy | --move]
+                   [--skip-verify | --verify-only] [--dry-run] [--yes]
 ```
 
-`--only` takes categories (`Projects`, `Configs`, `Browser_Profiles`, `Media_Docs`, `Game_Saves`) or item types (`ssh`, `gnupg`, `dotfiles`, `vscode`, `cursor`, `firefox`, `chromium`, `minecraft-java`, `apps` …). Examples:
+`migrate.ps1` takes the same options in PowerShell style: `-Out`, `-Dir`, `-Pull`, `-Remote`, `-Only`, `-Copy`, `-DryRun`, `-Yes` and so on.
+
+`--only` takes categories (`Configs`, `Projects`, `Browser_Profiles`, `Media_Docs`, `Game_Saves`) or item types (`ssh`, `gnupg`, `dotfiles`, `xdg-config`, `cloud-cli`, `vscode`, `cursor`, `firefox`, `chromium`, `minecraft-java`, `apps` …):
 
 ```bash
-bash mac_restore.sh --only ssh,gnupg,dotfiles      # just keys and config
-bash mac_restore.sh --only vscode                  # after installing VS Code, to add extensions
-bash mac_restore.sh --verify-only                  # is the copy intact?
+bash migrate.sh backup --only ssh,gnupg,dotfiles     # just keys and config
+bash migrate.sh restore --only vscode                # after installing VS Code, to add extensions
+bash migrate.sh restore --verify-only                # is the copy intact?
 ```
 
 ### Move or copy
 
-When the backup sits on the Mac's own disk, files are moved into place: instant, and no extra space. The backup folder is used up as it goes. From an external drive (`/Volumes/…`) the script copies, so the drive stays intact. `--copy` and `--move` override either default. If any checksum fails, the script switches to copy mode on its own so you can retry from the same backup.
+When the backup sits on the new computer's own disk, files are moved into place: instant, and no extra space. The backup folder is used up as it goes. From an external or network drive the restore copies, so the drive stays intact. `--copy` and `--move` override either default. If any checksum fails, the restore switches to copy mode on its own so you can retry from the same backup.
 
 ### Running it again
 
-Safe. The script records what it finished in `.restore-state` inside the backup and skips it next time; identical files are left alone; a project or profile it already restored is merged into, never duplicated. `--only` ignores the record and redoes what you name.
+Safe. The restore records what it finished in `.restore-state` inside the backup and skips it next time. Identical files are left alone, and a project or profile it already restored is merged into, never duplicated. `--only` ignores the record and redoes what you name.
 
-## What happens to what
+## What goes where
 
-| From Windows | On the Mac |
-|---|---|
-| `.ssh` | `~/.ssh`, `IdentityFile C:\Users\…` rewritten to `~/.ssh/…`, permissions set to 700/600/644, `known_hosts` merged |
-| `.gitconfig` | `~/.gitconfig` with `credential.helper` → `osxkeychain`, `autocrlf=true` → `input`, Windows paths commented out |
-| `.netrc`, `.git-credentials`, `.npmrc`, `.pypirc` | `~`, mode 600 (the `(from Windows)` copy too) |
-| `.gnupg` | `~/.gnupg`, or `~/.gnupg-from-windows` with an import command if you already have a keyring |
-| `.aws`, `.kube`, `.azure`, `gh`, `.docker` | Their Mac locations, locked to your user; Docker `credsStore` → `osxkeychain` |
-| Git Bash `.bashrc` etc. | `~`, with a reminder that macOS uses zsh |
-| VS Code, Insiders, Cursor, VSCodium | `~/Library/Application Support/<app>/User`, then offers to reinstall your extensions |
-| Code projects | `~/Projects`, executable bits and symlinks rebuilt from git's index, Windows-only `core.*` settings removed |
-| Firefox, Zen, Thunderbird | Profiles copied and registered as “(Windows)” in `profiles.ini` |
-| Chrome, Edge, Brave and other Chromium browsers | Bookmarks exported as HTML for Safari/Chrome import |
-| Fonts | `~/Library/Fonts` (.ttf/.otf/.ttc/.otc) |
-| Minecraft, Prism, Steam userdata, Ryujinx, Dolphin | Each emulator's or launcher's Mac folder |
-| Desktop, Documents, Pictures, Music, Videos, Downloads | `From Windows PC` inside the matching Mac folder |
-| Installed apps (winget list) | `Brewfile` in the backup, over 100 Windows apps mapped to casks/formulae |
-| Anything else | `~/Documents/Windows PC Extras` |
+| Item | Windows | macOS | Linux |
+|---|---|---|---|
+| SSH keys | `%USERPROFILE%\.ssh`, locked to you with icacls | `~/.ssh`, 700/600 | `~/.ssh`, 700/600, SELinux labels restored |
+| Git config | credential helper → Git Credential Manager | → `osxkeychain` | → `cache` (8 h) |
+| GnuPG | `%APPDATA%\gnupg` | `~/.gnupg` | `~/.gnupg` |
+| AWS, kube, Azure, gh, Docker | user folder / `%APPDATA%\GitHub CLI` | `~/.aws` … `~/.config/gh` | same |
+| nvim, alacritty, starship … | `%LOCALAPPDATA%\nvim`, `%APPDATA%\alacritty` … | `~/.config/…` | `~/.config/…` |
+| VS Code, Insiders, Cursor, VSCodium | `%APPDATA%\Code\User` …, extensions reinstalled | `~/Library/Application Support/Code/User` … | `~/.config/Code/User` … |
+| Fonts | per-user Fonts folder, registered | `~/Library/Fonts` | `~/.local/share/fonts`, cache rebuilt |
+| Firefox, Zen, Thunderbird | profile copied and registered in `profiles.ini` | same | same (also Snap and Flatpak installs) |
+| Chrome, Edge, Brave, Vivaldi, Chromium | bookmarks exported as HTML to import | same | same |
+| Code projects | `%USERPROFILE%\Projects` | `~/Projects` | `~/Projects` |
+| Minecraft, Prism, Ryujinx, Dolphin, Steam userdata | each launcher's folder | same | same |
+| Desktop, Documents, Pictures, Music, Videos, Downloads | `From Mac` (etc.) inside the matching folder | same (Videos → Movies) | same, via XDG user dirs |
+| Installed apps | `install-apps.ps1` (winget) | `Brewfile` (Homebrew) | `install-apps.sh` (Flathub + apt/dnf/pacman/zypper) |
+
+Anything without a home on the new OS goes to `Documents/<old computer> Extras`.
+
+### Fix-ups across operating systems
+
+- **Paths.** Config lines pointing into the old home folder (`/Users/jane/…`, `/home/jane/…`) are rewritten to the new one. Lines pointing at things that can't exist here (`C:\…`, `.exe`, `/opt/homebrew/…`) are commented out with `# disabled by migration`, never deleted.
+- **Line endings.** Config files from Windows lose their CRLF on macOS and Linux, where it breaks shells and SSH.
+- **SSH config.** `UseKeychain` (Apple only) is disabled elsewhere; `ControlMaster` and friends are disabled on Windows, whose OpenSSH doesn't support them.
+- **Git repos.** From Windows, executable bits and symlinks are rebuilt from git's index and Windows-only `core.*` settings removed. Onto Windows, `core.filemode` is turned off and symlinks are checked out as git for Windows expects.
+- **Apps.** [`apps.tsv`](apps.tsv) maps 110 apps across winget, Homebrew, Flathub and native Linux packages. A same-OS move skips the table and reinstalls the exact list (`winget import`, `brew bundle`, your package manager).
 
 ## What doesn't come across, and why
 
-- **Chromium passwords, cookies and extensions.** Windows encrypts them with a key tied to that PC (DPAPI). Sign in to the browser on the Mac and sync brings them back.
-- **Programs.** Windows `.exe` files don't run on macOS. The `Brewfile` lists the Mac equivalents; review it, then `brew bundle --file=…/Brewfile`.
-- **Windows-only config.** Lines pointing at `C:\…` paths or `.exe` files are commented out with `# disabled by migration`, never deleted, so you can see what to replace.
-- **Minecraft game files.** Versions, libraries and the launcher are skipped; the Mac launcher downloads its own. Worlds, packs and settings come across.
+- **Chromium passwords, cookies and extensions.** They're encrypted with a key tied to the old computer (DPAPI on Windows, the keychain on macOS, the keyring on Linux). Sign in to the browser and sync brings them back. Firefox passwords do come across inside the profile.
+- **Programs.** The app list matches them to the new OS; review it, then run it.
+- **Caches and rebuildable folders:** `node_modules`, virtualenvs, `target`, `.gradle`, `.next`, browser caches, Minecraft game files.
+- **Names another OS rejects.** Windows refuses `:` `?` `*` and trailing dots in names, and Windows and macOS treat `File` and `file` as one name. The backup lists such files in `portability.tsv` and the restore tells you which ones need renaming by hand.
+
+## Security
+
+The backup holds your SSH keys, cloud credentials and `.netrc`-style password files. It's created readable only by you (mode 700, or an icacls grant on Windows), and the restore locks each secret down again. Keep it off shared drives and delete it once the new computer is set up.
 
 ## Troubleshooting
 
-**“Operation not permitted” writing to Desktop, Documents or Downloads.** macOS asks before Terminal may touch those. System Settings › Privacy & Security › Files and Folders (or Full Disk Access) › allow Terminal, then run the script again. It picks up where it stopped.
+**macOS: "Operation not permitted" writing to Desktop, Documents or Downloads.** System Settings › Privacy & Security › Files and Folders (or Full Disk Access) › allow Terminal, then run the restore again. It picks up where it stopped.
 
-**`--pull` says it can't read the backup.** Check the PC's name (`hostname` on the PC, add `.local`), that OpenSSH Server is running (`Get-Service sshd`), and that the backup finished: `transfer-size.txt` must exist in the backup folder. A Microsoft-account login uses the account password, not the PIN.
+**Windows: the window closes at once.** Run `Migrate.cmd` from the folder that has `migrate.ps1` beside it. The window stays open at the end and shows any error with its line number; the log is `restore.log` or `backup.log` in the backup folder.
 
-**The download stopped part way.** Run the same command again; it starts the download over.
+**Pull says it can't read the backup.** Check the host name, that the SSH server is running, and that the backup finished: `transfer-size.txt` must exist in it. A Microsoft-account login on Windows uses the account password, not the PIN.
 
 **Checksums don't match.** Copy the backup again. If you continue anyway, damaged files are restored as they are and the backup is left untouched.
 
-**A git repo shows hundreds of changed files.** Usually line endings. The script sets `core.autocrlf=input`; `git status` after `git add --renormalize .` shows what really changed.
-
-**The Windows app doesn't open.** Run `Debug.cmd` from the same folder. It writes `debug-output.txt` and copies the app log (`%LOCALAPPDATA%\MacMigrationAssistant\app.log`) to `app-log-copy.txt`. Both files can contain your user name and folder paths, so read them before posting them anywhere.
+**A git repo shows hundreds of changed files.** Usually line endings or file modes. `git diff --stat` shows which; `git add --renormalize .` fixes line endings.
 
 ## Development
 
 ```bash
-bash tests/test_mac_restore.sh
+bash tests/test_migrate.sh      # every macOS/Linux direction (MIGRATE_OS lets one machine play both)
+bash tests/test_cross.sh        # every direction involving Windows, with pwsh playing the PC
 ```
 
-The tests build a fake Windows backup (CRLF config files, a git repo with lost exec bits, conflicting secrets) and restore it into a throwaway home folder. They run on Linux and macOS; CI runs both, macOS on the stock bash 3.2. `shellcheck` runs as part of the suite when installed.
+```powershell
+.\tests\test_migrate.ps1        # on real Windows: robocopy, icacls, long paths
+```
 
-`mac_restore.sh` must keep working on bash 3.2: no associative arrays, no `mapfile`, no `${var,,}`, and BSD `sed`/`stat`/`du` flags only through the portable helpers in the script.
+CI runs all three on Ubuntu, macOS (stock bash 3.2) and Windows (PowerShell 5.1).
+
+Two constraints keep the scripts running on a fresh machine. `migrate.sh` must stay bash 3.2-safe: no associative arrays, `mapfile` or `${var,,}`, and no GNU-only flags. `migrate.ps1` must stay plain ASCII and PowerShell 5.1-safe: no `??`, ternaries or `&&`.
 
 ## License
 
