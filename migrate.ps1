@@ -408,6 +408,11 @@ function Invoke-Backup {
   if ($DryRun) { Info 'Dry run: nothing will be written.' }
 
   Step 'Looking for things to bring'
+  Write-Host "DBG HomeDir=[$HomeDir] AppData=[$AppData] OnWindows=$OnWindows TestMode=$TestMode PS=$($PSVersionTable.PSVersion) CLR=$([Environment]::Version)"
+  $g = J $HomeDir '.gitconfig'
+  Write-Host "DBG J=[$g] LP=[$(LP $g)] TestFile=$(Test-File $g) IOExists=$([IO.File]::Exists($g)) TestPath=$(Test-Path -LiteralPath $g) TestDirSsh=$(Test-Dir (J $HomeDir '.ssh'))"
+  try { [void][IO.File]::ReadAllText((LP $g)); Write-Host 'DBG read LP ok' } catch { Write-Host "DBG read LP failed: $($_.Exception.Message)" }
+  $dbg = @(Find-Items); Write-Host "DBG FindItems count=$($dbg.Count) first=[$($dbg | Select-Object -First 1 | Out-String)]"
   $items = @(Find-Items | Where-Object { -not ($_.Src + '\').StartsWith($Out + '\', [StringComparison]::OrdinalIgnoreCase) })
   if (-not $items.Count) { Die 'Found nothing to back up.' }
   foreach ($it in $items) { Write-Host ('  {0,-34} {1}' -f $it.Label, (Format-Size (Get-SizeBytes $it.Src))) }
