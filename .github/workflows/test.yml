@@ -34,7 +34,7 @@ jobs:
         shell: pwsh
         run: |
           Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
-          $r = Invoke-ScriptAnalyzer -Path migrate.ps1, tests/test_migrate.ps1 -Severity Error
+          $r = 'migrate.ps1', 'tests/test_migrate.ps1' | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Error }
           $r | Format-Table -AutoSize
           if ($r) { exit 1 }
       - name: migrate.ps1 tests

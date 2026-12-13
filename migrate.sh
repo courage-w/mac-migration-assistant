@@ -1383,7 +1383,7 @@ build_app_list() {   # → sets APP_FILE, APP_COUNT
         ids="$(printf '%s\n' "$ids" | grep -v '^native')"
       fi
     fi
-    if [ "$SRC_OS" != linux ] || printf '%s\n' "$ids" | grep -q '^native'; then
+    if [ "$SRC_OS" != linux ] || grep -q '^native' <<<"$ids"; then
       table="$(apps_table)" || { warn "apps.tsv is missing, so apps can't be matched"; rm -f "$out.tmp"; return 0; }
       printf '%s\n' "$ids" | grep -v '^flatpak' | resolve_apps "$table" linux "$pm" | while IFS=$'\t' read -r kind name label; do
         case "$kind" in

@@ -16,11 +16,20 @@ WORK="$(cd "$WORK" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
 export NO_COLOR=1 GIT_CONFIG_NOSYSTEM=1
 unset XDG_CONFIG_HOME XDG_DATA_HOME
+# Playing Linux on a Mac: give the script a package manager to find. The stub
+# is never run (nothing is installed without asking), only looked up.
+if ! command -v apt-get >/dev/null && ! command -v dnf >/dev/null && ! command -v pacman >/dev/null && ! command -v zypper >/dev/null; then
+  mkdir -p "$WORK/bin"; printf '#!/bin/sh\nexit 0\n' > "$WORK/bin/apt-get"; chmod +x "$WORK/bin/apt-get"; PATH="$WORK/bin:$PATH"
+fi
+# A case-insensitive disk (the macOS default) can't hold File and file side by side.
+mkdir -p "$WORK/case"; : > "$WORK/case/a"
+CASE_SENSITIVE=1; [ -e "$WORK/case/A" ] && CASE_SENSITIVE=0
 command -v timeout >/dev/null && TIMEOUT="timeout 120"
 if command -v shasum >/dev/null; then SHA="shasum -a 256"; else SHA="sha256sum"; fi
 
 PASS=0; FAILED=0
 pass() { PASS=$((PASS + 1)); printf '  ok   %s\n' "$1"; }
+skip() { printf '  skip %s (%s)\n' "$1" "$2"; }
 flunk() { FAILED=$((FAILED + 1)); printf '  FAIL %s\n' "$1"; }
 check() { local d="$1"; shift; if "$@"; then pass "$d"; else flunk "$d"; return 1; fi; }
 mode_of() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }   # GNU first: GNU stat -f means "filesystem"
@@ -224,7 +233,8 @@ check "backup leaves Minecraft game files out" [ ! -e "$L/Game_Saves/Minecraft/v
 check "backup keeps only Chrome bookmarks" sh -c "[ -f '$L/Browser_Profiles/Chrome/Default/Bookmarks' ] && [ ! -e '$L/Browser_Profiles/Chrome/Default/Login Data' ]"
 check "backup keeps the exec bit" [ -x "$L/Projects/app/run.sh" ]
 check "backup flags a Windows-illegal name" grep -q 'windows-name.*what?.txt' "$L/portability.tsv"
-check "backup flags a case collision" grep -q 'case-collision' "$L/portability.tsv"
+if [ "$CASE_SENSITIVE" = 0 ]; then skip "backup flags a case collision" "case-insensitive disk"; else
+check "backup flags a case collision" grep -q 'case-collision' "$L/portability.tsv"; fi
 check "backup checksums verify" sh -c "cd '$L' && $SHA -c MANIFEST.sha256 >/dev/null"
 check "backup carries the restore tools" sh -c "[ -f '$L/migrate.sh' ] && [ -f '$L/apps.tsv' ]"
 check "backup has a report" has "$L/MIGRATION_REPORT.md" 'Keep it private'
@@ -247,7 +257,8 @@ check "nvim config in ~/.config" [ -f "$H/.config/nvim/init.lua" ]
 check "Minecraft world in Application Support" [ -f "$AS/minecraft/saves/World1/level.dat" ]
 check "documents land in ~/Documents/From Linux PC" [ -f "$H/Documents/From Linux PC/notes/a.txt" ]
 check "project exec bit survives" [ -x "$H/Projects/app/run.sh" ]
-check "case collision reported" grep -q 'upper/lower case' <<<"$OUT"
+if [ "$CASE_SENSITIVE" = 0 ]; then skip "case collision reported" "case-insensitive disk"; else
+check "case collision reported" grep -q 'upper/lower case' <<<"$OUT"; fi
 
 echo; echo "Linux → Linux"
 H="$WORK/h8"

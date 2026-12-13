@@ -12,6 +12,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/migrate-cross.XXXXXX")"
 WORK="$(cd "$WORK" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
+unset XDG_CONFIG_HOME XDG_DATA_HOME
 export NO_COLOR=1 GIT_CONFIG_NOSYSTEM=1
 command -v pwsh >/dev/null || { echo "pwsh (PowerShell 7) is needed for these tests"; exit 1; }
 
