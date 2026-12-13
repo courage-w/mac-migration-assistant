@@ -98,6 +98,15 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           cargo install tauri-driver --locked
+          # msedgedriver must match the WebView2 runtime, not the Edge browser.
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $v = (Get-ItemProperty $key).pv
+          Write-Host "WebView2 runtime $v"
+          $d = Join-Path $env:RUNNER_TEMP 'edgedriver'
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile "$d.zip"
+          Expand-Archive "$d.zip" $d -Force
+          $env:EDGEWEBDRIVER = $d
+          & "$d\msedgedriver.exe" --version
           npx tauri build --debug --no-bundle
           node tests/e2e.mjs
       - uses: actions/upload-artifact@v4
