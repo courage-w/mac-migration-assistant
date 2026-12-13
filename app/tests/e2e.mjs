@@ -24,7 +24,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const app = process.env.MMA_E2E_APP || path.resolve(here, '../src-tauri/target/debug', WIN ? 'migration-assistant.exe' : 'migration-assistant');
 const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mma-e2e-')));
 let pass = 0; let fail = 0;
-const check = (what, ok) => { if (ok) { pass++; console.log(`  ok   ${what}`); } else { fail++; console.log(`  FAIL ${what}`); } };
+const check = (what, ok, detail) => { if (ok) { pass++; console.log(`  ok   ${what}`); } else { fail++; console.log(`  FAIL ${what}${detail ? ` (${detail})` : ""}`); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function put(p, text, mode) {
@@ -136,7 +136,9 @@ try {
   await w.run('window.__asked = 0; window.__TAURI__.dialog.ask = async () => { window.__asked++; return true; };');
   await w.click('#bGo');
   check('backup finishes', await w.waitFor('#done', 180000));
-  check('says the backup is ready', (await w.text('#doneTitle')) === 'Backup ready');
+  const bTitle = await w.text('#doneTitle');
+  check('says the backup is ready', bTitle === 'Backup ready', bTitle);
+  if (bTitle !== 'Backup ready') console.log((await w.text('#doneLede')) + '\n' + (await w.text('#raw2')).split('\n').slice(-40).join('\n'));
   const bak = path.join(src, 'migration_backup');
   check('backup folder written with both scripts', ['restore-map.tsv', 'migrate.sh', 'migrate.ps1', 'MANIFEST.sha256'].every(f => fs.existsSync(path.join(bak, f))));
   check('offers to show the folder', await w.run('return !!document.querySelector("#doneActions [data-reveal]")'));
