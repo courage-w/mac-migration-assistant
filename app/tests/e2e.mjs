@@ -100,9 +100,9 @@ async function session(home) {
   const args = ['--port', String(PORT)];
   if (WIN) {
     const dir = process.env.EDGEWEBDRIVER || '';
-    args.push('--native-driver', dir ? path.join(dir, 'msedgedriver.exe') : 'msedgedriver.exe');
+    args.push('--native-driver', process.env.MMA_E2E_NATIVE_DRIVER || (dir ? path.join(dir, 'msedgedriver.exe') : 'msedgedriver.exe'));
   }
-  driver = spawn('tauri-driver', args, { env: homeEnv(home), stdio: 'ignore' });
+  driver = spawn('tauri-driver', args, { env: homeEnv(home), stdio: process.env.MMA_E2E_VERBOSE ? 'inherit' : 'ignore' });
   for (let i = 0; i < 75; i++) { try { await fetch(`http://127.0.0.1:${PORT}/status`); break; } catch { await sleep(200); } }
   const s = await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: app } } } });
   const id = s.sessionId;

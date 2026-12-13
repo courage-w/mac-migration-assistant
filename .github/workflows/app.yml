@@ -108,7 +108,21 @@ jobs:
           $env:EDGEWEBDRIVER = $d
           & "$d\msedgedriver.exe" --version
           npx tauri build --debug --no-bundle
+          # A wrapper so msedgedriver writes a verbose log we can show on failure.
+          $log = Join-Path $env:RUNNER_TEMP 'msedgedriver.log'
+          Set-Content "$d\verbose.cmd" "@`"%~dp0msedgedriver.exe`" %* --verbose --log-path=`"$log`""
+          $env:MMA_E2E_NATIVE_DRIVER = "$d\verbose.cmd"; $env:MMA_E2E_VERBOSE = '1'
           node tests/e2e.mjs
+          if ($LASTEXITCODE -ne 0) {
+            if (Test-Path $log) { Get-Content $log -Tail 80 }
+            # Probe: does a session open with the runner's real profile?
+            $drv = Start-Process tauri-driver -ArgumentList '--port','4455','--native-driver',"$d\msedgedriver.exe" -PassThru
+            Start-Sleep 3
+            $body = @{ capabilities = @{ alwaysMatch = @{ 'tauri:options' = @{ application = (Resolve-Path 'src-tauri/target/debug/migration-assistant.exe').Path } } } } | ConvertTo-Json -Depth 6
+            try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4455/session -Body $body -ContentType 'application/json' -TimeoutSec 90 | ConvertTo-Json -Depth 3 } catch { Write-Host "probe: $_" }
+            Stop-Process -Id $drv.Id -Force; Get-Process migration-assistant -ErrorAction SilentlyContinue | Stop-Process -Force
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: migration-assistant-${{ runner.os }}
