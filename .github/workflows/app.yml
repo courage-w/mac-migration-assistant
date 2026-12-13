@@ -117,17 +117,26 @@ jobs:
             if (Test-Path $log) { Get-Content $log -Tail 80 }
             exit 1
           }
+      # Fixed names, so releases/latest/download/<name> always fetches the newest one.
+      - name: Name the installers
+        shell: bash
+        run: |
+          mkdir -p ../dist; b=src-tauri/target/release/bundle
+          one() { for f in $1; do cp "$f" "../dist/$2"; done; test -f "../dist/$2"; }
+          case "$RUNNER_OS" in
+            Windows) one "$b/nsis/*-setup.exe" Migration-Assistant-Windows-Setup.exe
+                     one "$b/msi/*.msi" Migration-Assistant-Windows.msi ;;
+            macOS)   one "src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg" Migration-Assistant-macOS.dmg ;;
+            Linux)   one "$b/appimage/*.AppImage" Migration-Assistant-Linux.AppImage
+                     one "$b/deb/*.deb" Migration-Assistant-Linux.deb
+                     one "$b/rpm/*.rpm" Migration-Assistant-Linux.rpm ;;
+          esac
+          ls -la ../dist
       - uses: actions/upload-artifact@v4
         with:
           name: migration-assistant-${{ runner.os }}
           if-no-files-found: error
-          path: |
-            app/src-tauri/target/release/bundle/appimage/*.AppImage
-            app/src-tauri/target/release/bundle/deb/*.deb
-            app/src-tauri/target/release/bundle/rpm/*.rpm
-            app/src-tauri/target/release/bundle/nsis/*.exe
-            app/src-tauri/target/release/bundle/msi/*.msi
-            app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          path: dist/*
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

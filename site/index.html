@@ -43,6 +43,7 @@ nav .links a:hover{color:var(--ink);background:var(--bg2)}
 .btn:hover{background:var(--bg2)}
 .btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .btn.pri:hover{opacity:.88}
+.dlnote{margin:14px 0 0;font-size:14px;color:var(--mut);max-width:62ch}.dlnote a{color:inherit}
 
 .hero{position:relative;border-bottom:1px solid var(--line);overflow:hidden}
 .hero::before{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:64px 64px;mask-image:radial-gradient(ellipse 80% 70% at 50% 0%,#000 30%,transparent 75%);-webkit-mask-image:radial-gradient(ellipse 80% 70% at 50% 0%,#000 30%,transparent 75%);pointer-events:none}
@@ -200,10 +201,11 @@ footer a:hover{color:var(--ink)}
       <h1>Your whole dev setup, on the next computer.</h1>
       <p class="lede">SSH keys, git config, editors and extensions, projects, Firefox profiles, fonts, documents and game saves. Back up on Windows, macOS or Linux and restore on any of them, with the app or two scripts that need nothing installed.</p>
       <div class="cta">
-        <a class="btn pri" href="https://github.com/courage-w/mac-migration-assistant/releases/latest">Download the app</a>
+        <a class="btn pri dl" href="https://github.com/courage-w/mac-migration-assistant/releases/latest">Download the app</a>
         <a class="btn" href="#start">Use the scripts</a>
         <a class="btn" href="https://github.com/courage-w/mac-migration-assistant"><svg width="18" height="18"><use href="#i-gh"/></svg>View on GitHub</a>
       </div>
+      <p class="dlnote"></p>
       <div class="oses">
         <span><svg><use href="#i-win"/></svg>Windows 10 and 11</span>
         <span><svg><use href="#i-mac"/></svg>macOS</span>
@@ -345,10 +347,11 @@ footer a:hover{color:var(--ink)}
     <h2>Set up the new computer in one sitting.</h2>
     <p>Download the scripts, run a backup on the old computer, and restore on the new one.</p>
     <div class="cta">
-      <a class="btn pri" href="https://github.com/courage-w/mac-migration-assistant/releases/latest">Download the app</a>
+      <a class="btn pri dl" href="https://github.com/courage-w/mac-migration-assistant/releases/latest">Download the app</a>
       <a class="btn" href="https://github.com/courage-w/mac-migration-assistant/archive/refs/heads/main.zip">Scripts as .zip</a>
       <a class="btn" href="https://github.com/courage-w/mac-migration-assistant#readme">Read the docs</a>
     </div>
+    <p class="dlnote"></p>
   </div>
 </div>
 
@@ -505,6 +508,25 @@ function drawWhere(os){
 }
 document.querySelectorAll('.ostabs button').forEach(b => b.addEventListener('click', () => drawWhere(b.dataset.os)));
 drawWhere('mac');
+}
+
+{
+  // One button for the visitor's own system; the rest one click away.
+  const base = 'https://github.com/courage-w/mac-migration-assistant/releases/latest/download/';
+  const ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
+  const os = /win/i.test(ua) ? 'win' : /mac|iphone|ipad/i.test(ua) ? 'mac' : /linux|x11|cros/i.test(ua) ? 'lin' : '';
+  const files = {
+    win: ['Windows', 'Migration-Assistant-Windows-Setup.exe', 'Open it. If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>.'],
+    mac: ['Mac', 'Migration-Assistant-macOS.dmg', 'Open it and drag the app to Applications. The first time, right-click the app and choose <b>Open</b>. Works on Intel and Apple silicon.'],
+    lin: ['Linux', 'Migration-Assistant-Linux.AppImage', 'Make it executable (<code>chmod +x</code>) and run it. Prefer a package? <a href="' + base + 'Migration-Assistant-Linux.deb">.deb</a> or <a href="' + base + 'Migration-Assistant-Linux.rpm">.rpm</a>.'],
+  };
+  const others = Object.keys(files).filter(k => k !== os).map(k => `<a href="${base}${files[k][1]}">${files[k][0]}</a>`).join(' · ');
+  if (files[os]) {
+    for (const a of document.querySelectorAll('a.dl')) { a.href = base + files[os][1]; a.textContent = 'Download for ' + files[os][0]; }
+    for (const p of document.querySelectorAll('.dlnote')) p.innerHTML = files[os][2] + ' Other systems: ' + others + '.';
+  } else {
+    for (const p of document.querySelectorAll('.dlnote')) p.innerHTML = 'Downloads: ' + others + '.';
+  }
 }
 </script>
 </body>

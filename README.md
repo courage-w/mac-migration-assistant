@@ -54,9 +54,9 @@ Download it from [Releases](../../releases) (or the latest run of the **app** wo
 
 | OS | File |
 |---|---|
-| Windows 10/11 | `Migration Assistant_x.y.z_x64-setup.exe` (installs for you only, no admin) or the `.msi` |
-| macOS 11+ | `Migration Assistant_x.y.z_universal.dmg` (Apple silicon and Intel) |
-| Linux | `.AppImage` (any distro), `.deb` (Ubuntu, Debian) or `.rpm` (Fedora, openSUSE) |
+| Windows 10/11 | [Migration-Assistant-Windows-Setup.exe](https://github.com/courage-w/mac-migration-assistant/releases/latest/download/Migration-Assistant-Windows-Setup.exe) (installs for you only, no admin) or the [.msi](https://github.com/courage-w/mac-migration-assistant/releases/latest/download/Migration-Assistant-Windows.msi) |
+| macOS 11+ | [Migration-Assistant-macOS.dmg](https://github.com/courage-w/mac-migration-assistant/releases/latest/download/Migration-Assistant-macOS.dmg) (Apple silicon and Intel) |
+| Linux | [.AppImage](https://github.com/courage-w/mac-migration-assistant/releases/latest/download/Migration-Assistant-Linux.AppImage) (any distro), [.deb](https://github.com/courage-w/mac-migration-assistant/releases/latest/download/Migration-Assistant-Linux.deb) (Ubuntu, Debian) or [.rpm](https://github.com/courage-w/mac-migration-assistant/releases/latest/download/Migration-Assistant-Linux.rpm) (Fedora, openSUSE) |
 
 On the old computer choose **Back up this computer**, untick anything you'd rather leave, and pick where the backup goes. On the new one choose **Restore a backup here**. The app lists backups it finds in your home folder and on plugged-in drives, or you point it at the folder. It can also pull the backup over SSH: it asks for the old computer's password in its own window and keeps nothing afterwards.
 
