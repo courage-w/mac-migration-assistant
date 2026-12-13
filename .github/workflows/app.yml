@@ -69,7 +69,7 @@ jobs:
           lipo -archs "$APP/Contents/MacOS/migration-assistant"
           test -f "$APP/Contents/Resources/scripts/migrate.sh"
           # macOS has no timeout(1); perl alarm survives the exec and ends a hung run.
-          HOME="$H" MMA_SMOKE=1 perl -e 'alarm shift; exec @ARGV or die "$!"' 120 "$APP/Contents/MacOS/migration-assistant"
+          HOME="$H" MMA_SMOKE=1 perl -e 'alarm shift; exec { $ARGV[0] } @ARGV or die "$!"' 120 "$APP/Contents/MacOS/migration-assistant"
       - name: Self-test the installed app (Windows setup.exe)
         if: runner.os == 'Windows'
         shell: pwsh
