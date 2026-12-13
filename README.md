@@ -46,6 +46,36 @@ powershell -ExecutionPolicy Bypass -File migrate.ps1 restore -Pull you@old-mac.l
 
 The old computer needs an SSH server: on Windows, OpenSSH Server (the backup prints the command to turn it on); on a Mac, System Settings › General › Sharing › Remote Login; on Linux, `openssh-server`.
 
+## Desktop app
+
+There's also an app with a window, for people who'd rather not open a terminal. It runs the same two scripts underneath, so backups made by the app and by the scripts are interchangeable.
+
+Download it from [Releases](../../releases) (or the latest run of the **app** workflow under Actions):
+
+| OS | File |
+|---|---|
+| Windows 10/11 | `Migration Assistant_x.y.z_x64-setup.exe` (installs for you only, no admin) or the `.msi` |
+| macOS 11+ | `Migration Assistant_x.y.z_universal.dmg` (Apple silicon and Intel) |
+| Linux | `.AppImage` (any distro), `.deb` (Ubuntu, Debian) or `.rpm` (Fedora, openSUSE) |
+
+On the old computer choose **Back up this computer**, untick anything you'd rather leave, and pick where the backup goes. On the new one choose **Restore a backup here**. The app lists backups it finds in your home folder and on plugged-in drives, or you point it at the folder. It can also pull the backup over SSH: it asks for the old computer's password in its own window and keeps nothing afterwards.
+
+### Opening it the first time
+
+The builds aren't code-signed yet, so each OS warns once:
+
+- **macOS:** right-click the app in Applications, choose Open, then Open again. For Desktop, Documents and Downloads, allow access when asked, or turn the app on under System Settings › Privacy & Security › Full Disk Access.
+- **Windows:** SmartScreen says it protected your PC. Click More info, then Run anyway.
+- **Linux:** make the AppImage executable (`chmod +x`), or install the `.deb`/`.rpm`.
+
+### What signing would take
+
+Signing removes those warnings. It needs accounts in the maintainer's name, so it isn't set up here:
+
+- **macOS:** an Apple Developer Program membership ($99 a year) for a Developer ID Application certificate, plus notarization. Tauri does both during the build when these secrets are set in the repo: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`. Signing also keeps the Full Disk Access permission from resetting on every update.
+- **Windows:** a code-signing certificate (OV or EV from a certificate authority, or Microsoft's Azure Trusted Signing, about $10 a month), set under `bundle.windows` in `app/src-tauri/tauri.conf.json`. SmartScreen warnings fade as a signed app builds a reputation.
+- **Linux:** nothing required.
+
 ## Prerequisites
 
 | OS | Needs | Optional |
@@ -142,6 +172,18 @@ bash tests/test_cross.sh        # every direction involving Windows, with pwsh p
 ```powershell
 .\tests\test_migrate.ps1        # on real Windows: robocopy, icacls, long paths
 ```
+
+The app lives in `app/`: a small Rust core (`app/src-tauri`, built with [Tauri](https://tauri.app)) that runs the scripts with `MIGRATE_UI=1`, where each message becomes a tab-separated `@mma` line, and a plain HTML interface in `app/ui`.
+
+```bash
+cd app && npm ci
+npx tauri dev                                   # run it
+(cd src-tauri && cargo test)                    # unit tests; one runs the real script
+npx tauri build --debug --no-bundle && xvfb-run -a node tests/e2e.mjs   # clicks through the real window on Linux
+npx tauri build                                 # installers for this OS
+```
+
+The e2e test also pulls over SSH when `MMA_E2E_SSH="user@host|/path/to/migration_backup|password"` is set.
 
 CI runs all three on Ubuntu, macOS (stock bash 3.2) and Windows (PowerShell 5.1).
 

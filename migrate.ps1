@@ -24,12 +24,12 @@ param(
   [string]$Dir, [string]$Pull, [string]$Remote, [string]$Into, [string]$ProjectsDir,
   [string]$Only,
   [switch]$Copy, [switch]$Move, [switch]$SkipVerify, [switch]$VerifyOnly,
-  [switch]$DryRun, [switch]$Yes, [switch]$Version, [switch]$Help
+  [switch]$DryRun, [switch]$Yes, [switch]$Replace, [switch]$Version, [switch]$Help
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
-$AppVersion = '2.0.0'
+$AppVersion = '2.1.0'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 function Show-Usage {
@@ -42,6 +42,7 @@ migrate.ps1: move your files and settings between Windows, macOS and Linux
 Backup
   -Out PATH            Where to write the backup (default: %USERPROFILE%\migration_backup)
   -Projects PATHS      Extra folders to search for git projects, comma separated
+  -Replace             Replace an older backup already at -Out
 
 Restore
   -Dir PATH            Restore this backup folder (default: the folder this script is in)
@@ -82,16 +83,22 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 $Glyph = @{ ok = [string][char]0x2713; fail = [string][char]0x2717; step = [string][char]0x25B8; arrow = [string][char]0x2192 }
 $script:Log = Join-Path ([IO.Path]::GetTempPath()) "migrate.$PID.log"
 $script:Next = New-Object System.Collections.Generic.List[string]
+$script:AppFile = ''
 $script:Warnings = 0; $script:Failures = 0; $script:Conflicts = 0; $script:Files = 0; $script:Same = 0; $script:Repos = 0
 $script:LastConflict = $null
 
 function Write-Log([string]$m) { try { [IO.File]::AppendAllText($script:Log, (Get-Date -Format 'HH:mm:ss') + " $m`n") } catch { } }
-function Step([string]$m) { Write-Host ''; Write-Host "$($Glyph.step) $m" -ForegroundColor Yellow; Write-Log "== $m" }
-function Ok([string]$m)   { Write-Host "  $($Glyph.ok) " -ForegroundColor Green -NoNewline; Write-Host $m; Write-Log "ok   $m" }
-function Info([string]$m) { Write-Host "  $m" -ForegroundColor DarkGray; Write-Log "info $m" }
-function Warn([string]$m) { Write-Host '  ! ' -ForegroundColor Yellow -NoNewline; Write-Host $m; Write-Log "warn $m"; $script:Warnings++ }
-function Fail([string]$m) { Write-Host "  $($Glyph.fail) " -ForegroundColor Red -NoNewline; Write-Host $m; Write-Log "FAIL $m"; $script:Failures++ }
-function Die([string]$m)  { Write-Host ''; Write-Host "$($Glyph.fail) $m" -ForegroundColor Red; Write-Log "DIE  $m"; exit 1 }
+# MIGRATE_UI=1: the desktop app is reading. Every message becomes one line
+# "@mma<TAB>kind<TAB>field..." on stdout, in UTF-8 and in order.
+$UI = ($env:MIGRATE_UI -eq '1')
+if ($UI) { try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { } }
+function Ev { [Console]::Out.WriteLine('@mma' + "`t" + (($args | ForEach-Object { ([string]$_) -replace "[`t`r`n]", ' ' }) -join "`t")); [Console]::Out.Flush() }
+function Step([string]$m) { if ($UI) { Ev step $m } else { Write-Host ''; Write-Host "$($Glyph.step) $m" -ForegroundColor Yellow }; Write-Log "== $m" }
+function Ok([string]$m)   { if ($UI) { Ev ok $m } else { Write-Host "  $($Glyph.ok) " -ForegroundColor Green -NoNewline; Write-Host $m }; Write-Log "ok   $m" }
+function Info([string]$m) { if ($UI) { Ev info $m } else { Write-Host "  $m" -ForegroundColor DarkGray }; Write-Log "info $m" }
+function Warn([string]$m) { if ($UI) { Ev warn $m } else { Write-Host '  ! ' -ForegroundColor Yellow -NoNewline; Write-Host $m }; Write-Log "warn $m"; $script:Warnings++ }
+function Fail([string]$m) { if ($UI) { Ev fail $m } else { Write-Host "  $($Glyph.fail) " -ForegroundColor Red -NoNewline; Write-Host $m }; Write-Log "FAIL $m"; $script:Failures++ }
+function Die([string]$m)  { if ($UI) { Ev die $m } else { Write-Host ''; Write-Host "$($Glyph.fail) $m" -ForegroundColor Red }; Write-Log "DIE  $m"; exit 1 }
 function Later([string]$m) { if (-not $script:Next.Contains($m)) { $script:Next.Add($m) } }
 
 function Format-Size([double]$bytes) {
@@ -163,6 +170,13 @@ function Get-SizeBytes([string]$p) {
   $t = [long]0
   try { foreach ($f in [IO.Directory]::EnumerateFiles((LongPath $p), '*', [IO.SearchOption]::AllDirectories)) { $t += (New-Object IO.FileInfo $f).Length } } catch { }
   return $t
+}
+# Size of one scanned item. Dotfiles live in the user folder itself, so count only the files that go.
+function Get-ItemBytes($it) {
+  if ($it.Hint -ne 'dotfiles') { return (Get-SizeBytes $it.Src) }
+  $sum = [long]0
+  foreach ($f in $DotfileNames) { $p = J $it.Src $f; if (Test-File $p) { $sum += (New-Object IO.FileInfo (LongPath $p)).Length } }
+  return $sum
 }
 
 $Utf8 = New-Object Text.UTF8Encoding $false
@@ -410,16 +424,19 @@ function Invoke-Backup {
   Step 'Looking for things to bring'
   $items = @(Find-Items | Where-Object { -not ($_.Src + '\').StartsWith($Out + '\', [StringComparison]::OrdinalIgnoreCase) })
   if (-not $items.Count) { Die 'Found nothing to back up.' }
-  foreach ($it in $items) { Write-Host ('  {0,-34} {1}' -f $it.Label, (Format-Size (Get-SizeBytes $it.Src))) }
+  foreach ($it in $items) {
+    if ($UI) { Ev item $it.Hint ($it.Rel -split '/')[0] $it.Label (Get-ItemBytes $it) $it.Src }
+    else { Write-Host ('  {0,-34} {1}' -f $it.Label, (Format-Size (Get-ItemBytes $it))) }
+  }
 
   if ($Only) {
     $w = ',' + ($Only -replace '\s', '') + ','
     $items = @($items | Where-Object { $w.Contains(",$($_.Hint),") -or $w.Contains(",$(($_.Rel -split '/')[0]),") })
   } elseif (-not (Ask 'Back up all of it?' $true)) {
-    $items = @($items | Where-Object { Ask "Include $($_.Label) ($(Format-Size (Get-SizeBytes $_.Src)))?" $true })
+    $items = @($items | Where-Object { Ask "Include $($_.Label) ($(Format-Size (Get-ItemBytes $_)))?" $true })
   }
   if (-not $items.Count) { Die 'Nothing selected.' }
-  $total = [long]0; foreach ($it in $items) { $total += Get-SizeBytes $it.Src }
+  $total = [long]0; foreach ($it in $items) { $total += Get-ItemBytes $it }
 
   if ($DryRun) {
     Step 'Would write'
@@ -429,7 +446,7 @@ function Invoke-Backup {
 
   if ((Test-Dir $Out) -and -not (Test-DirEmpty $Out)) {
     if (-not (Test-File (J $Out 'restore-map.tsv'))) { Die "$Out exists and isn't a backup. Pick another place with -Out." }
-    if (-not (Ask "Replace the old backup in $Out?" $false)) { Die 'Stopped. Move the old backup or use -Out.' }
+    if (-not $Replace -and -not (Ask "Replace the old backup in $Out?" $false)) { Die 'Stopped. Move the old backup or use -Out.' }
     Remove-Item -LiteralPath $Out -Recurse -Force
   }
   New-Dir $Out
@@ -441,8 +458,9 @@ function Invoke-Backup {
   $script:Log = J $Out 'backup.log'; Write-Log "migrate.ps1 $AppVersion backup on $([Environment]::OSVersion.VersionString)"
 
   Step "Copying about $(Format-Size $total)"
-  $map = New-Object Text.StringBuilder; $n = 0
+  $map = New-Object Text.StringBuilder; $n = 0; $i = 0
   foreach ($it in $items) {
+    $i++; if ($UI) { Ev progress $i $items.Count $it.Label }
     $okay = $false
     try { $okay = Backup-Item $it $Out } catch { Write-Log "$($it.Label): $_" }
     if ($okay) { [void]$map.Append("$($it.Hint)`t$($it.Rel)`t$($it.Label)`t$($it.Src)`n"); Ok $it.Label; $n++ }
@@ -470,6 +488,7 @@ function Invoke-Backup {
   Step 'Done'
   Ok "$(Format-Plural $n 'item') backed up to $Out ($(Format-Size (Get-SizeBytes $Out)))"
   if ($script:Failures) { Fail "$(Format-Plural $script:Failures 'item') failed. Details in $script:Log" }
+  if ($UI) { Ev result backup $Out; Ev result log $script:Log; return }
   Write-Host ''; Write-Host 'On the new computer' -ForegroundColor White
   Write-Host "  1. Copy $Out over (USB drive, network share), or pull it over SSH from there:"
   Write-Host "       bash migrate.sh restore --pull $env:USERNAME@$env:COMPUTERNAME.local --remote `"$($Out.Replace('\', '/'))`""
@@ -998,6 +1017,7 @@ function Build-AppList {
 function Offer-Apps {
   $r = Build-AppList
   if (-not $r -or -not $r[1]) { return }
+  $script:AppFile = $r[0]
   Step 'Apps'
   Ok "Matched $($r[1]) apps from the $($script:SrcLong): $($r[0])"
   if (-not (Find-Tool 'winget.exe' @())) { Later "Install App Installer from the Microsoft Store (it provides winget), then run $($r[0])."; return }
@@ -1072,9 +1092,9 @@ function Invoke-Verify {
     if ($unplaceable.ContainsKey($rel)) { $skipped++; continue }
     if (-not (Test-File $f)) { $bad.Add("${rel}: missing"); continue }
     if ((Get-Sha256 $f) -ne $hash) { $bad.Add("${rel}: FAILED") }
-    if ($i % 250 -eq 0) { Write-Progress -Activity 'Checking files' -PercentComplete ($i * 100 / $lines.Count) }
+    if ($i % 250 -eq 0) { if ($UI) { Ev progress $i $lines.Count 'Checking files' } else { Write-Progress -Activity 'Checking files' -PercentComplete ($i * 100 / $lines.Count) } }
   }
-  Write-Progress -Activity 'Checking files' -Completed
+  if (-not $UI) { Write-Progress -Activity 'Checking files' -Completed }
   if ($skipped) { Warn "$(Format-Plural $skipped 'file') can't exist on Windows as named (see the end of this run)" }
   if ($bad.Count) {
     Fail "$($bad.Count) files don't match what was on the old computer:"
@@ -1153,7 +1173,10 @@ function Invoke-Restore {
   Step 'Putting things in place'
   if (-not $DryRun -and -not (Test-File $script:State)) { Write-Text $script:State '' }
   # Settings first (so git and ssh are ready before projects), then the rest in backup order.
-  foreach ($e in @($map | Where-Object { $_.Rel.StartsWith('Configs/') }) + @($map | Where-Object { -not $_.Rel.StartsWith('Configs/') })) {
+  $ordered = @($map | Where-Object { $_.Rel.StartsWith('Configs/') }) + @($map | Where-Object { -not $_.Rel.StartsWith('Configs/') })
+  $i = 0
+  foreach ($e in $ordered) {
+    $i++; if ($UI) { Ev progress $i $ordered.Count $e.Label }
     if (& $wanted $e) { Restore-Entry $e.Hint $e.Rel $e.Label }
   }
   if (-not $DryRun -and ($want.Contains(',all,') -or $want.Contains(',apps,') -or $want.Contains(',Configs,'))) { Offer-Apps }
@@ -1171,6 +1194,14 @@ function Invoke-Restore {
   $port = @(Get-Portability | Where-Object { $_.Reason -in 'windows-name', 'symlink', 'case-collision' })
   if ($port.Count) {
     Later "$(Format-Plural $port.Count 'file') couldn't come across as named: Windows doesn't allow characters like : ? * in names, treats File and file as the same, and needs Developer Mode for symlinks. Rename them on the old computer and copy them by hand. The list is in $(J $script:Dir 'portability.tsv')."
+  }
+  if ($UI) {
+    foreach ($l in $script:Next) { Ev next $l }
+    if ($script:AppFile -and (Test-File $script:AppFile)) { Ev result apps $script:AppFile }
+    if (Test-Dir $script:Extras) { Ev result extras $script:Extras }
+    if (-not $DryRun) { Ev result log $script:Log }
+    if ($script:Failures) { exit 1 }
+    return
   }
   if ($script:Next.Count) {
     Write-Host ''; Write-Host 'Still to do' -ForegroundColor White

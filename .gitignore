@@ -1,5 +1,9 @@
 # Backups and anything produced by a run: these hold personal files, keys and tokens.
 mac_migration_backup/
+migration_backup/
+backup.log
+install-apps.sh
+install-apps.ps1
 *.backup/
 restore.log
 .restore-state
@@ -36,3 +40,8 @@ $RECYCLE.BIN/
 
 # Vercel
 .vercel/
+
+# Desktop app build output
+app/node_modules/
+app/src-tauri/target/
+app/src-tauri/gen/

@@ -1,0 +1,318 @@
+//! Migration Assistant's window. The scripts do the migrating; this runs them
+//! with MIGRATE_UI=1, shows their events, and asks the questions they would
+//! have asked in a terminal.
+
+pub mod askpass;
+pub mod backup;
+pub mod protocol;
+pub mod runner;
+
+use protocol::{backup_args, restore_args, BackupOpts, Event, RestoreOpts, Source};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc::RecvTimeoutError, Arc, Mutex};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_opener::OpenerExt;
+
+#[derive(Default)]
+struct Run {
+    pid: Option<u32>,
+    cancelled: bool,
+    askpass: Option<PathBuf>,
+    /// Paths the window may open: the ones runs reported and backups it read.
+    openable: Vec<PathBuf>,
+}
+
+#[derive(Default, Clone)]
+struct AppState(Arc<Mutex<Run>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvInfo {
+    os: &'static str,
+    home: String,
+    default_out: String,
+    version: &'static str,
+    scripts_found: bool,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct Exit {
+    code: Option<i32>,
+    cancelled: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct Question {
+    id: String,
+    prompt: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PathState {
+    exists: bool,
+    is_backup: bool,
+    empty: bool,
+}
+
+fn this_os() -> &'static str {
+    if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "mac"
+    } else {
+        "linux"
+    }
+}
+
+fn home(app: &AppHandle) -> PathBuf {
+    app.path().home_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+#[tauri::command]
+fn env_info(app: AppHandle, state: State<AppState>) -> EnvInfo {
+    let h = home(&app);
+    let out = h.join("migration_backup");
+    state.0.lock().unwrap().openable.push(out.clone());
+    EnvInfo {
+        os: this_os(),
+        home: h.display().to_string(),
+        default_out: out.display().to_string(),
+        version: env!("CARGO_PKG_VERSION"),
+        scripts_found: runner::scripts_dir(app.path().resource_dir().ok()).is_some(),
+    }
+}
+
+#[tauri::command]
+async fn find_backups(app: AppHandle) -> Vec<backup::Found> {
+    backup::find(&home(&app))
+}
+
+#[tauri::command]
+fn read_backup(dir: String, state: State<AppState>) -> Result<backup::BackupInfo, String> {
+    let info = backup::read(Path::new(&dir))?;
+    state
+        .0
+        .lock()
+        .unwrap()
+        .openable
+        .push(PathBuf::from(&info.dir));
+    Ok(info)
+}
+
+#[tauri::command]
+fn path_state(path: String) -> PathState {
+    let p = Path::new(&path);
+    PathState {
+        exists: p.exists(),
+        is_backup: p.join("restore-map.tsv").is_file(),
+        empty: std::fs::read_dir(p)
+            .map(|mut r| r.next().is_none())
+            .unwrap_or(true),
+    }
+}
+
+fn start(
+    app: AppHandle,
+    state: &AppState,
+    args: Vec<String>,
+    with_askpass: bool,
+) -> Result<(), String> {
+    let mut run = state.0.lock().unwrap();
+    if run.pid.is_some() {
+        return Err("Something is already running.".into());
+    }
+    let scripts = runner::scripts_dir(app.path().resource_dir().ok())
+        .ok_or("The migration scripts are missing from the app. Reinstall it.")?;
+    let mut env = vec![];
+    let mut ask_dir = None;
+    if with_askpass {
+        let d = askpass::new_dir().map_err(|e| e.to_string())?;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        env.push(("SSH_ASKPASS".to_string(), exe.display().to_string()));
+        env.push(("SSH_ASKPASS_REQUIRE".to_string(), "force".to_string()));
+        if std::env::var_os("DISPLAY").is_none() {
+            env.push(("DISPLAY".to_string(), "localhost:0".to_string()));
+        }
+        env.push((askpass::DIR_VAR.to_string(), d.display().to_string()));
+        ask_dir = Some(d);
+    }
+    let (mut child, rx) = runner::spawn(runner::command(&scripts, &args, &env))
+        .map_err(|e| format!("Couldn't start: {e}"))?;
+    let pid = child.id();
+    run.pid = Some(pid);
+    run.cancelled = false;
+    run.askpass = ask_dir.clone();
+    drop(run);
+
+    if let Some(dir) = ask_dir {
+        let (app, st) = (app.clone(), state.clone());
+        std::thread::spawn(move || {
+            while st.0.lock().unwrap().pid == Some(pid) {
+                for (id, prompt) in askpass::pending(&dir) {
+                    let _ = app.emit("mma-askpass", Question { id, prompt });
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        });
+    }
+
+    let st = state.clone();
+    std::thread::spawn(move || {
+        let mut exited_at = None;
+        loop {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(ev) => {
+                    if let Event::Result { value, .. } = &ev {
+                        st.0.lock().unwrap().openable.push(PathBuf::from(value));
+                    }
+                    let _ = app.emit("mma-event", &ev);
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    // A background ssh connection can hold the pipes open after the script ends.
+                    if exited_at.is_none() && matches!(child.try_wait(), Ok(Some(_))) {
+                        exited_at = Some(std::time::Instant::now());
+                    }
+                    if exited_at.is_some_and(|t| t.elapsed() > Duration::from_millis(500)) {
+                        break;
+                    }
+                }
+            }
+        }
+        let code = child.wait().ok().and_then(|s| s.code());
+        let mut run = st.0.lock().unwrap();
+        run.pid = None;
+        if let Some(d) = run.askpass.take() {
+            let _ = std::fs::remove_dir_all(d);
+        }
+        let _ = app.emit(
+            "mma-exit",
+            Exit {
+                code,
+                cancelled: run.cancelled,
+            },
+        );
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn start_backup(app: AppHandle, state: State<AppState>, opts: BackupOpts) -> Result<(), String> {
+    let args = backup_args(&opts, runner::flavor())?;
+    start(app, &state, args, false)
+}
+
+#[tauri::command]
+fn start_restore(app: AppHandle, state: State<AppState>, opts: RestoreOpts) -> Result<(), String> {
+    let args = restore_args(&opts, runner::flavor())?;
+    if let Source::Folder { dir } = &opts.source {
+        state.0.lock().unwrap().openable.push(PathBuf::from(dir));
+    }
+    let pull = matches!(opts.source, Source::Pull { .. });
+    start(app, &state, args, pull)
+}
+
+#[tauri::command]
+fn cancel_run(state: State<AppState>) {
+    let pid = {
+        let mut run = state.0.lock().unwrap();
+        run.cancelled = true;
+        run.pid
+    };
+    if let Some(pid) = pid {
+        runner::kill_tree(pid);
+    }
+}
+
+#[tauri::command]
+fn askpass_answer(
+    state: State<AppState>,
+    id: String,
+    answer: Option<String>,
+) -> Result<(), String> {
+    let dir = state
+        .0
+        .lock()
+        .unwrap()
+        .askpass
+        .clone()
+        .ok_or("Nothing is asking.")?;
+    askpass::answer(&dir, &id, answer.as_deref()).map_err(|e| e.to_string())
+}
+
+fn openable(state: &AppState, path: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(path);
+    let ok = state
+        .0
+        .lock()
+        .unwrap()
+        .openable
+        .iter()
+        .any(|o| p == *o || p.starts_with(o));
+    if ok && p.exists() {
+        Ok(p)
+    } else {
+        Err(format!("Can't open {path}"))
+    }
+}
+
+#[tauri::command]
+fn open_path(app: AppHandle, state: State<AppState>, path: String) -> Result<(), String> {
+    let p = openable(&state, &path)?;
+    app.opener()
+        .open_path(p.display().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reveal_path(app: AppHandle, state: State<AppState>, path: String) -> Result<(), String> {
+    let p = openable(&state, &path)?;
+    app.opener()
+        .reveal_item_in_dir(p)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn quit(app: AppHandle, state: State<AppState>) {
+    if let Some(pid) = state.0.lock().unwrap().pid {
+        runner::kill_tree(pid);
+    }
+    app.exit(0);
+}
+
+pub fn run() {
+    let state = AppState::default();
+    let st = state.clone();
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(state)
+        .on_window_event(move |w, e| {
+            // Closing mid-run would leave half-moved files; let the window ask first.
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                if st.0.lock().unwrap().pid.is_some() {
+                    api.prevent_close();
+                    let _ = w.emit("mma-close-requested", ());
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            env_info,
+            find_backups,
+            read_backup,
+            path_state,
+            start_backup,
+            start_restore,
+            cancel_run,
+            askpass_answer,
+            open_path,
+            reveal_path,
+            quit
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Migration Assistant");
+}

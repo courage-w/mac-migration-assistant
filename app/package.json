@@ -1,0 +1,14 @@
+{
+  "name": "migration-assistant-app",
+  "private": true,
+  "version": "2.1.0",
+  "description": "Desktop app for Migration Assistant",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

@@ -23,13 +23,13 @@
 set -u
 set -o pipefail
 
-VERSION="2.0.0"
+VERSION="2.1.0"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # ─────────────────────────────── options ────────────────────────────────
 
 CMD=""
-DRY=0; YES=0; MODE=""; VERIFY=1; VERIFY_ONLY=0
+DRY=0; YES=0; REPLACE=0; MODE=""; VERIFY=1; VERIFY_ONLY=0
 ONLY=""; DIR=""; OUT=""; PROJECT_ROOTS=""
 PULL_TARGET=""; PULL_REMOTE=""; PULL_PARENT="$HOME"
 PROJECTS_DIR="$HOME/Projects"
@@ -44,6 +44,7 @@ migrate.sh: move your files and settings between Windows, macOS and Linux
 Backup
   --out PATH           Where to write the backup (default: ~/migration_backup)
   --projects PATHS     Extra folders to search for git projects, comma separated
+  --replace            Replace an older backup already at --out
 
 Restore
   --dir PATH           Restore this backup folder (default: the folder this script is in)
@@ -92,6 +93,7 @@ while [ $# -gt 0 ]; do
     --verify-only)   VERIFY_ONLY=1; shift ;;
     --dry-run|-n)    DRY=1; shift ;;
     --yes|-y)        YES=1; shift ;;
+    --replace)       REPLACE=1; shift ;;
     --version)       echo "migrate.sh $VERSION"; exit 0 ;;
     -h|--help)       usage; exit 0 ;;
     *)               echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -115,14 +117,20 @@ LAST_CONFLICT=""; VERIFY_FAILED=0; STATE=""
 WARNINGS=0; FAILURES=0; CONFLICTS=0; FILES=0; SAME=0; REPOS=0; TCC_HINT=0
 trap 'rm -f "$NEXT"' EXIT
 
+# MIGRATE_UI=1: the desktop app is reading. Every message becomes one line
+# "@mma<TAB>kind<TAB>field…" on stdout, in order, so it never has to parse
+# the human layout. Other output still appears and is shown as plain log.
+UI="${MIGRATE_UI:-0}"
+ev()    { local IFS=$'\t'; printf '@mma\t%s\n' "$(printf '%s' "$*" | tr '\n\r' '  ')"; }
+
 log()   { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*" >> "$LOG" 2>/dev/null; }
 say()   { printf '%s\n' "$*"; }
-step()  { printf '\n%s%s%s %s%s\n' "$B" "$ACC" "▸" "$*" "$R"; log "== $*"; }
-ok()    { printf '  %s✓%s %s\n' "$GRN" "$R" "$*"; log "ok   $*"; }
-info()  { printf '  %s%s%s\n' "$D" "$*" "$R"; log "info $*"; }
-warn()  { printf '  %s!%s %s\n' "$YEL" "$R" "$*"; log "warn $*"; WARNINGS=$((WARNINGS + 1)); }
-fail()  { printf '  %s✗%s %s\n' "$RED" "$R" "$*" >&2; log "FAIL $*"; FAILURES=$((FAILURES + 1)); }
-die()   { printf '\n%s✗ %s%s\n' "$RED" "$*" "$R" >&2; log "DIE  $*"; exit 1; }
+step()  { if [ "$UI" = 1 ]; then ev step "$*"; else printf '\n%s%s%s %s%s\n' "$B" "$ACC" "▸" "$*" "$R"; fi; log "== $*"; }
+ok()    { if [ "$UI" = 1 ]; then ev ok "$*"; else printf '  %s✓%s %s\n' "$GRN" "$R" "$*"; fi; log "ok   $*"; }
+info()  { if [ "$UI" = 1 ]; then ev info "$*"; else printf '  %s%s%s\n' "$D" "$*" "$R"; fi; log "info $*"; }
+warn()  { if [ "$UI" = 1 ]; then ev warn "$*"; else printf '  %s!%s %s\n' "$YEL" "$R" "$*"; fi; log "warn $*"; WARNINGS=$((WARNINGS + 1)); }
+fail()  { if [ "$UI" = 1 ]; then ev fail "$*"; else printf '  %s✗%s %s\n' "$RED" "$R" "$*" >&2; fi; log "FAIL $*"; FAILURES=$((FAILURES + 1)); }
+die()   { if [ "$UI" = 1 ]; then ev die "$*"; else printf '\n%s✗ %s%s\n' "$RED" "$*" "$R" >&2; fi; log "DIE  $*"; exit 1; }
 later() { grep -qxF -- "$*" "$NEXT" 2>/dev/null || printf '%s\n' "$*" >> "$NEXT"; }
 
 pretty() {
@@ -311,12 +319,25 @@ EXCL_EDITOR="workspaceStorage History globalStorage"
 EXCL_GNUPG="S.* *.lock random_seed .#*"
 
 # What to look for. Prints hint<TAB>rel<TAB>label<TAB>source path, one per item.
+# Dotfiles in ~ that travel, as one item.
+DOTFILES=".gitconfig .gitignore_global .gitmessage .bashrc .bash_profile .bash_aliases .profile
+.zshrc .zprofile .zshenv .aliases .inputrc .vimrc .tmux.conf .editorconfig .npmrc .yarnrc
+.netrc .git-credentials .pypirc .wgetrc .curlrc .psqlrc .sqliterc .gemrc .condarc"
+
+# Size of one scanned item in KB. Dotfiles live in ~ itself, so count only the files that go.
+item_kb() {   # hint src
+  local f kb=0 k
+  if [ "$1" = dotfiles ]; then
+    for f in $DOTFILES; do [ -f "$2/$f" ] && { k="$(size_kb "$2/$f")"; kb=$((kb + ${k:-0})); }; done
+    printf '%s\n' "$kb"
+  else
+    size_kb "$2"
+  fi
+}
+
 scan_items() {
   local f d name label macp linp src seen="," root
-  # Dotfiles in ~ go as one item.
-  for f in .gitconfig .gitignore_global .gitmessage .bashrc .bash_profile .bash_aliases .profile \
-           .zshrc .zprofile .zshenv .aliases .inputrc .vimrc .tmux.conf .editorconfig .npmrc .yarnrc \
-           .netrc .git-credentials .pypirc .wgetrc .curlrc .psqlrc .sqliterc .gemrc .condarc; do
+  for f in $DOTFILES; do
     [ -f "$HOME/$f" ] && { printf 'dotfiles\tConfigs/dotfiles\tDotfiles\t%s\n' "$HOME"; break; }
   done
   [ -d "$HOME/.ssh" ]   && printf 'ssh\tConfigs/ssh\tSSH keys and config\t%s\n' "$HOME/.ssh"
@@ -382,12 +403,9 @@ backup_item() {   # hint rel label src out
   case "$hint" in
     dotfiles)
       mkdir -p "$dst"
-      for f in "$src"/.[!.]*; do
-        [ -f "$f" ] || continue
-        case "$(basename "$f")" in
-          .gitconfig|.gitignore_global|.gitmessage|.bashrc|.bash_profile|.bash_aliases|.profile|.zshrc|.zprofile|.zshenv|.aliases|.inputrc|.vimrc|.tmux.conf|.editorconfig|.npmrc|.yarnrc|.netrc|.git-credentials|.pypirc|.wgetrc|.curlrc|.psqlrc|.sqliterc|.gemrc|.condarc)
-            cp -p "$f" "$dst/" 2>>"$LOG" || return 1 ;;
-        esac
+      for f in $DOTFILES; do
+        [ -f "$src/$f" ] || continue
+        cp -p "$src/$f" "$dst/" 2>>"$LOG" || return 1
       done ;;
     ssh)        copy_tree "$src" "$dst" 'cm-* *.sock agent.*' ;;
     gnupg)      copy_tree "$src" "$dst" "$EXCL_GNUPG" ;;
@@ -504,7 +522,9 @@ run_backup() {
   [ -s "$items" ] || die "Found nothing to back up."
 
   while IFS=$'\t' read -r hint rel label src; do
-    printf '  %-34s %s%s%s\n' "$label" "$D" "$(human_kb "$(size_kb "$src")")" "$R"
+    kb="$(item_kb "$hint" "$src")"
+    if [ "$UI" = 1 ]; then ev item "$hint" "${rel%%/*}" "$label" "$((${kb:-0} * 1024))" "$src"
+    else printf '  %-34s %s%s%s\n' "$label" "$D" "$(human_kb "$kb")" "$R"; fi
   done < "$items"
 
   # Choose
@@ -515,14 +535,14 @@ run_backup() {
   else
     : > "$items.x"
     while IFS=$'\t' read -r hint rel label src <&3; do
-      ask "Include $label ($(human_kb "$(size_kb "$src")"))?" y && printf '%s\t%s\t%s\t%s\n' "$hint" "$rel" "$label" "$src" >> "$items.x"
+      ask "Include $label ($(human_kb "$(item_kb "$hint" "$src")"))?" y && printf '%s\t%s\t%s\t%s\n' "$hint" "$rel" "$label" "$src" >> "$items.x"
     done 3< "$items"
   fi
   mv "$items.x" "$items"
   [ -s "$items" ] || die "Nothing selected."
 
   total_kb=0
-  while IFS=$'\t' read -r hint rel label src; do kb="$(size_kb "$src")"; total_kb=$((total_kb + ${kb:-0})); done < "$items"
+  while IFS=$'\t' read -r hint rel label src; do kb="$(item_kb "$hint" "$src")"; total_kb=$((total_kb + ${kb:-0})); done < "$items"
 
   if [ "$DRY" = 1 ]; then
     step "Would write"
@@ -532,7 +552,7 @@ run_backup() {
 
   if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT" 2>/dev/null)" ]; then
     [ -f "$OUT/restore-map.tsv" ] || die "$(pretty "$OUT") exists and isn't a backup. Pick another place with --out."
-    ask "Replace the old backup in $(pretty "$OUT")?" n || die "Stopped. Move the old backup or use --out."
+    [ "$REPLACE" = 1 ] || ask "Replace the old backup in $(pretty "$OUT")?" n || die "Stopped. Move the old backup or use --out."
     rm -rf "$OUT" || die "Couldn't remove the old backup."
   fi
   mkdir -p "$OUT" || die "Can't create $(pretty "$OUT")"
@@ -545,7 +565,9 @@ run_backup() {
 
   step "Copying about $(human_kb "$total_kb")"
   : > "$OUT/restore-map.tsv"
+  local i=0 count; count="$(wc -l < "$items" | tr -d ' ')"
   while IFS=$'\t' read -r hint rel label src; do
+    i=$((i + 1)); [ "$UI" = 1 ] && ev progress "$i" "$count" "$label"
     if backup_item "$hint" "$rel" "$label" "$src" "$OUT"; then
       printf '%s\t%s\t%s\t%s\n' "$hint" "$rel" "$label" "$src" >> "$OUT/restore-map.tsv"
       ok "$label"; n=$((n + 1))
@@ -573,6 +595,7 @@ run_backup() {
   step "Done"
   ok "$(plural "$n" item) backed up to $(pretty "$OUT") ($(human_kb "$(size_kb "$OUT")"))"
   [ "$FAILURES" -gt 0 ] && fail "$(plural "$FAILURES" item) failed. Details in $(pretty "$LOG")"
+  if [ "$UI" = 1 ]; then ev result backup "$OUT"; ev result log "$LOG"; return 0; fi
   printf '\n%sOn the new computer%s\n' "$B" "$R"
   printf '  %s1.%s Copy %s over (USB drive, network share), or pull it over SSH from there.\n' "$ACC" "$R" "$(pretty "$OUT")"
   printf '  %s2.%s macOS or Linux: %sbash migrate.sh restore%s inside the folder\n' "$ACC" "$R" "$B" "$R"
@@ -1500,9 +1523,11 @@ verify_backup() {
     while IFS= read -r line; do
       i=$((i + 1))
       case "$line" in *": OK") ;; *) printf '%s\n' "$line" >> "$fails" ;; esac
-      [ $((i % 250)) -eq 0 ] && [ -t 1 ] && printf '\r  %d of %d' "$i" "$total"
+      if [ $((i % 250)) -eq 0 ]; then
+        if [ "$UI" = 1 ]; then ev progress "$i" "$total" "Checking files"; elif [ -t 1 ]; then printf '\r  %d of %d' "$i" "$total"; fi
+      fi
     done
-    [ -t 1 ] && printf '\r%40s\r' ""
+    [ "$UI" = 0 ] && [ -t 1 ] && printf '\r%40s\r' ""
   }
   if [ -s "$fails" ]; then
     VERIFY_FAILED="$(wc -l < "$fails" | tr -d ' ')"
@@ -1611,12 +1636,14 @@ run_restore() {
 
   step "Putting things in place"
   [ "$DRY" = 0 ] && touch "$STATE"
+  local done_n=0 all_n; all_n="$(grep -c . "$DIR/restore-map.tsv" || true)"
   # Settings first (so git/ssh are ready before projects), then everything else in backup order.
   for pass in 1 2; do
     while IFS=$'\t' read -r hint rel label orig <&3; do
       [ -n "$hint" ] || continue
       rel="$(printf '%s' "$rel" | tr -d '\r')"; orig="$(printf '%s' "$orig" | tr -d '\r')"
       case "$rel" in Configs/*) [ "$pass" = 1 ] || continue ;; *) [ "$pass" = 2 ] || continue ;; esac
+      done_n=$((done_n + 1)); [ "$UI" = 1 ] && ev progress "$done_n" "$all_n" "$label"
       wanted "$hint" "$rel" || continue
       restore_entry "$hint" "$rel" "$label" "$orig"
     done 3< "$DIR/restore-map.tsv"
@@ -1642,6 +1669,13 @@ run_restore() {
     [ -d "$EXTRAS" ]       && info "Things without a home on this OS are in $(pretty "$EXTRAS")"
   fi
 
+  if [ "$UI" = 1 ]; then
+    [ -s "$NEXT" ] && while IFS= read -r l; do ev next "$l"; done < "$NEXT"
+    [ -n "${APP_FILE:-}" ] && [ -f "$APP_FILE" ] && ev result apps "$APP_FILE"
+    [ -d "$EXTRAS" ] && ev result extras "$EXTRAS"
+    [ "$DRY" = 0 ] && ev result log "$LOG"
+    [ "$FAILURES" -eq 0 ]; return
+  fi
   if [ -s "$NEXT" ]; then
     printf '\n%sStill to do%s\n' "$B" "$R"
     n=0

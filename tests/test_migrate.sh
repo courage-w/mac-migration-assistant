@@ -296,6 +296,28 @@ check "restore exits 0" [ "$RC" = 0 ]
 check "Brewfile reinstalls the exact list" sh -c "grep -q 'cask \"raycast\"' '$WORK/mbak2/Brewfile' && grep -q 'brew \"git\"' '$WORK/mbak2/Brewfile'"
 check "ssh config keeps UseKeychain" has "$H/.ssh/config" '^  UseKeychain yes'
 
+echo; echo "Desktop app mode (MIGRATE_UI=1)"
+ui() { local os="$1" h="$2"; shift 2; OUT="$(MIGRATE_UI=1 MIGRATE_OS="$os" HOME="$h" TMPDIR="$WORK" bash "$SCRIPT" "$@" </dev/null 2>&1)"; RC=$?; }
+ui linux "$S" backup --out "$WORK/uibak" --dry-run --yes
+check "scan lists items as events" grep -q "^@mma	item	ssh	Configs	SSH keys and config	[0-9]" <<<"$OUT"
+dot="$(awk -F'\t' '$2 == "item" && $3 == "dotfiles" { print $6 }' <<<"$OUT")"
+check "dotfiles are sized by their own files, not the whole home" [ -n "$dot" ] && [ "$dot" -lt 1048576 ]
+check "scan prints no decorated lines" hasnt /dev/stdin '✓' <<<"$OUT"
+ui linux "$S" backup --out "$WORK/uibak" --yes
+check "backup reports progress" grep -q "^@mma	progress	1	[0-9]" <<<"$OUT"
+check "backup reports where it went" grep -qx "@mma	result	backup	$WORK/uibak" <<<"$OUT"
+ui linux "$S" backup --out "$WORK/uibak" --yes
+check "an old backup isn't replaced without --replace" [ "$RC" != 0 ] && grep -q "^@mma	die	" <<<"$OUT"
+ui linux "$S" backup --out "$WORK/uibak" --yes --replace
+check "--replace replaces it" [ "$RC" = 0 ] && [ -f "$WORK/uibak/restore-map.tsv" ]
+ui mac "$WORK/h12" restore --dir "$WORK/uibak" --yes --copy --projects-dir "$WORK/h12/Projects"
+check "restore exits 0" [ "$RC" = 0 ] || printf '%s\n' "$OUT" | tail -5
+check "restore reports progress" grep -q "^@mma	progress	[0-9]*	[0-9]" <<<"$OUT"
+check "restore reports its log" grep -q "^@mma	result	log	" <<<"$OUT"
+check "restore reports the app list" grep -q "^@mma	result	apps	.*Brewfile" <<<"$OUT"
+ui linux "$WORK/h12" restore --dir "$WORK"
+check "a refusal is a die event" grep -q "^@mma	die	" <<<"$OUT"
+
 echo; echo "Bad input"
 run linux "$WORK/h11" --bogus
 check "unknown flag exits 2" [ "$RC" = 2 ]

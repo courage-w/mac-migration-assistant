@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migration Assistant</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 32 32"><rect x="1" y="5" width="13" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="18" y="17" width="13" height="10" rx="2" fill="var(--acc)"/><path d="M8 19v3a3 3 0 0 0 3 3h4M24 13v-3a3 3 0 0 0-3-3h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M12 16V4M7 9l5-5 5 5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M12 4v12M7 11l5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 8v5M12 16.5v.5"/><path fill="none" stroke="currentColor" stroke-width="1.7" d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M7 7l10 10M17 7 7 17"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol>
+  <symbol id="i-net" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M5 12.5a10 10 0 0 1 14 0M8 15.5a5.5 5.5 0 0 1 8 0M2 9.5a14.5 14.5 0 0 1 20 0"/><circle cx="12" cy="18.5" r="1.3" fill="currentColor"/></symbol>
+</svg>
+
+<header class="top">
+  <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+  <span class="brand">Migration Assistant</span>
+  <span class="mut" id="thisPc"></span>
+</header>
+
+<main>
+  <!-- Home -->
+  <section id="home">
+    <h1 id="homeTitle">Move your setup to another computer</h1>
+    <p class="lede">Your keys, settings, code projects, browser profiles and files, between Windows, macOS and Linux in any direction. Nothing on this computer is ever overwritten.</p>
+    <div class="choices">
+      <button type="button" class="choice" id="goBackup">
+        <svg aria-hidden="true"><use href="#i-up"/></svg>
+        <b>Back up this computer</b>
+        <span>Use this on the computer you're leaving. Everything goes into one folder you can carry over.</span>
+      </button>
+      <button type="button" class="choice" id="goRestore">
+        <svg aria-hidden="true"><use href="#i-down"/></svg>
+        <b>Restore a backup here</b>
+        <span>Use this on the new computer. Each thing lands where this system expects it.</span>
+      </button>
+    </div>
+    <div id="found"></div>
+    <p class="warn-box" id="noScripts" hidden>The migration scripts are missing from this copy of the app. Download it again.</p>
+  </section>
+
+  <!-- Backup: choose what -->
+  <section id="bChoose" hidden>
+    <button type="button" class="back" data-home><svg aria-hidden="true"><use href="#i-back"/></svg>Back</button>
+    <h1>Back up this computer</h1>
+    <p class="lede" id="bLede">Looking for things to bring…</p>
+    <div id="bScanning" class="scanning"><span class="spin" aria-hidden="true"></span>Looking in your home folder, editors, browsers and project folders</div>
+    <div id="bCats" class="cats"></div>
+    <div class="opts" id="bOpts" hidden>
+      <div class="opt">
+        <div><b>Save the backup in</b><span class="path" id="bOut"></span></div>
+        <button type="button" class="btn" id="bOutPick">Change…</button>
+      </div>
+      <div class="opt">
+        <div><b>Projects somewhere else?</b><span class="mut" id="bProjList">Projects under Projects, code, dev, src, repos and the like are found on their own.</span></div>
+        <button type="button" class="btn" id="bProjAdd">Add a folder…</button>
+      </div>
+    </div>
+    <div class="bar" id="bBar" hidden>
+      <span id="bTotal"></span>
+      <button type="button" class="btn pri" id="bGo">Back up</button>
+    </div>
+  </section>
+
+  <!-- Restore: choose source -->
+  <section id="rPick" hidden>
+    <button type="button" class="back" data-home><svg aria-hidden="true"><use href="#i-back"/></svg>Back</button>
+    <h1>Restore a backup here</h1>
+    <p class="lede">Where's the backup?</p>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tabFolder" aria-selected="true"><svg aria-hidden="true"><use href="#i-folder"/></svg>On this computer or a drive</button>
+      <button type="button" role="tab" id="tabNet" aria-selected="false"><svg aria-hidden="true"><use href="#i-net"/></svg>On the old computer, over the network</button>
+    </div>
+    <div id="paneFolder">
+      <div id="rFound"></div>
+      <button type="button" class="btn" id="rPickDir">Choose the backup folder…</button>
+      <p class="note">It's the folder called <code>migration_backup</code>. Copy it here on a USB drive or network share, or open it straight from the drive.</p>
+    </div>
+    <form id="paneNet" hidden>
+      <label>Old computer<input id="nTarget" autocomplete="off" spellcheck="false" placeholder="you@old-mac.local"></label>
+      <label>Backup folder on it<input id="nRemote" autocomplete="off" spellcheck="false" placeholder="/Users/you/migration_backup"></label>
+      <p class="note">The old computer needs its SSH server on: Remote Login on a Mac, OpenSSH Server on Windows, <code>openssh-server</code> on Linux. You'll be asked for its password here. The backup is downloaded to your home folder, checked, then restored.</p>
+      <button type="submit" class="btn pri" id="nGo">Connect and restore</button>
+    </form>
+  </section>
+
+  <!-- Restore: review -->
+  <section id="rReview" hidden>
+    <button type="button" class="back" id="rBack"><svg aria-hidden="true"><use href="#i-back"/></svg>Back</button>
+    <h1 id="rTitle">Backup</h1>
+    <p class="lede" id="rLede"></p>
+    <p class="warn-box" id="rStarted" hidden>A restore from this folder already started. Running it again carries on where it stopped; what's done is skipped.</p>
+    <div id="rCats" class="cats"></div>
+    <div class="opts">
+      <label class="opt check" id="rAppsRow"><input type="checkbox" id="rApps" checked><div><b>Make a list of apps to install</b><span class="mut">Matched to this system. You review it, then run it; nothing installs on its own.</span></div></label>
+      <label class="opt check"><input type="checkbox" id="rCopy"><div><b>Keep the backup folder intact</b><span class="mut" id="rCopyNote">Copies instead of moving. Needs room for a second copy.</span></div></label>
+      <label class="opt check"><input type="checkbox" id="rDry"><div><b>Preview only</b><span class="mut">Lists every move without changing anything.</span></div></label>
+    </div>
+    <div class="bar">
+      <span id="rTotal"></span>
+      <button type="button" class="btn pri" id="rGo">Restore</button>
+    </div>
+  </section>
+
+  <!-- Running -->
+  <section id="run" hidden>
+    <h1 id="runTitle">Working</h1>
+    <p class="lede" id="runStep">Starting…</p>
+    <div class="progress" role="progressbar" aria-labelledby="runStep" id="pbar"><i id="pfill"></i></div>
+    <p class="note" id="pLabel"></p>
+    <ol class="feed" id="feed" aria-live="polite"></ol>
+    <details class="raw"><summary>Show everything the script printed</summary><pre id="raw"></pre></details>
+    <div class="bar">
+      <span class="mut" id="runNote"></span>
+      <button type="button" class="btn" id="cancel">Stop</button>
+    </div>
+  </section>
+
+  <!-- Finished -->
+  <section id="done" hidden>
+    <div class="result" id="resIcon"></div>
+    <h1 id="doneTitle"></h1>
+    <p class="lede" id="doneLede"></p>
+    <div class="actions" id="doneActions"></div>
+    <div id="doneProblems"></div>
+    <div id="doneNext"></div>
+    <details class="raw"><summary>Show everything the script printed</summary><pre id="raw2"></pre></details>
+    <div class="bar"><span></span><button type="button" class="btn pri" data-home>Done</button></div>
+  </section>
+</main>
+
+<dialog id="ask">
+  <form method="dialog" id="askForm">
+    <h2 id="askTitle">The old computer is asking</h2>
+    <p id="askPrompt"></p>
+    <input type="password" id="askInput" autocomplete="off">
+    <div class="row">
+      <button type="button" class="btn" id="askNo">Cancel</button>
+      <button type="submit" class="btn pri" id="askYes">Continue</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

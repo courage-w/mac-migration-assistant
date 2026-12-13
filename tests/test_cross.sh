@@ -186,5 +186,22 @@ win "$WORK/win3" restore -Dir "$WORK/lbak" -Yes -SkipVerify
 check "re-run exits 0" [ "$RC" = 0 ] || printf '%s\n' "$OUT"
 check "re-run adds no duplicate project" [ ! -e "$WORK/win3/Projects/tool (from Linux)" ]
 
+echo; echo "Windows: desktop app mode (MIGRATE_UI=1)"
+MIGRATE_UI=1 win "$W" backup -Out "$WORK/wuibak" -Yes -DryRun
+check "scan lists items as events" grep -q "^@mma	item	ssh	Configs	SSH keys and config	[0-9]" <<<"$OUT" || printf '%s\n' "$OUT" | head -5
+dot="$(awk -F'\t' '$2 == "item" && $3 == "dotfiles" { print $6 }' <<<"$OUT")"
+check "dotfiles are sized by their own files" [ -n "$dot" ] && [ "$dot" -lt 1048576 ]
+MIGRATE_UI=1 win "$W" backup -Out "$WORK/wuibak" -Yes
+check "backup reports where it went" grep -q "^@mma	result	backup	.*wuibak" <<<"$OUT"
+check "backup reports progress" grep -q "^@mma	progress	1	[0-9]" <<<"$OUT"
+MIGRATE_UI=1 win "$W" backup -Out "$WORK/wuibak" -Yes
+check "an old backup isn't replaced without -Replace" [ "$RC" != 0 ]
+MIGRATE_UI=1 win "$W" backup -Out "$WORK/wuibak" -Yes -Replace
+check "-Replace replaces it" [ "$RC" = 0 ]
+MIGRATE_UI=1 win "$WORK/win8" restore -Dir "$WORK/lbak" -Yes -Copy -SkipVerify
+check "restore from Linux exits 0" [ "$RC" = 0 ] || printf '%s\n' "$OUT" | tail -5
+check "restore reports the app list" grep -q "^@mma	result	apps	.*install-apps.ps1" <<<"$OUT"
+check "restore reports what's left to do" grep -q "^@mma	next	" <<<"$OUT"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAILED"
 [ "$FAILED" = 0 ]
