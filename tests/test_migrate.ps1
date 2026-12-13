@@ -32,6 +32,9 @@ try {
   $errors = $null
   [void][Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [ref]$errors)
   Check 'parses' { -not $errors }
+  # An alias beats a function of the same name, and 5.1 has aliases pwsh 7 dropped (lp is Out-Printer).
+  $fns = [Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [ref]$null).FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name }
+  Check 'no function is hidden by a built-in alias' { -not ($fns | Where-Object { Get-Alias -Name $_ -ErrorAction SilentlyContinue }) }
   Check 'is plain ASCII (Windows PowerShell 5.1 misreads UTF-8 without a BOM)' { -not ([IO.File]::ReadAllBytes($Script) | Where-Object { $_ -gt 127 } | Select-Object -First 1) }
 
   # A Windows profile

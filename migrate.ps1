@@ -142,34 +142,34 @@ function Get-KnownFolder([string]$name) {
 }
 
 # Long paths: the \\?\ prefix lifts the 260-character limit for .NET file calls.
-function LP([string]$p) {
+function LongPath([string]$p) {
   if ($OnWindows -and $p -match '^[A-Za-z]:\\' -and -not $p.StartsWith('\\?\')) { return '\\?\' + $p }
   return $p
 }
 function Get-FullPath([string]$p) { return [IO.Path]::GetFullPath($p) }
-function Test-Dir([string]$p) { return [IO.Directory]::Exists((LP $p)) }
-function Test-File([string]$p) { return [IO.File]::Exists((LP $p)) }
+function Test-Dir([string]$p) { return [IO.Directory]::Exists((LongPath $p)) }
+function Test-File([string]$p) { return [IO.File]::Exists((LongPath $p)) }
 function Test-Any([string]$p) { return (Test-Dir $p) -or (Test-File $p) }
-function New-Dir([string]$p) { [void][IO.Directory]::CreateDirectory((LP $p)) }
-function Test-DirEmpty([string]$p) { return -not ([IO.Directory]::EnumerateFileSystemEntries((LP $p)) | Select-Object -First 1) }
+function New-Dir([string]$p) { [void][IO.Directory]::CreateDirectory((LongPath $p)) }
+function Test-DirEmpty([string]$p) { return -not ([IO.Directory]::EnumerateFileSystemEntries((LongPath $p)) | Select-Object -First 1) }
 function Get-Files([string]$dir) {
   # Relative paths of every file under DIR.
-  $root = (LP $dir).TrimEnd('\', '/')
+  $root = (LongPath $dir).TrimEnd('\', '/')
   foreach ($f in [IO.Directory]::EnumerateFiles($root, '*', [IO.SearchOption]::AllDirectories)) { $f.Substring($root.Length + 1) }
 }
 function Get-SizeBytes([string]$p) {
-  if (Test-File $p) { return (New-Object IO.FileInfo (LP $p)).Length }
+  if (Test-File $p) { return (New-Object IO.FileInfo (LongPath $p)).Length }
   if (-not (Test-Dir $p)) { return 0 }
   $t = [long]0
-  try { foreach ($f in [IO.Directory]::EnumerateFiles((LP $p), '*', [IO.SearchOption]::AllDirectories)) { $t += (New-Object IO.FileInfo $f).Length } } catch { }
+  try { foreach ($f in [IO.Directory]::EnumerateFiles((LongPath $p), '*', [IO.SearchOption]::AllDirectories)) { $t += (New-Object IO.FileInfo $f).Length } } catch { }
   return $t
 }
 
 $Utf8 = New-Object Text.UTF8Encoding $false
-function Read-Text([string]$p) { return [IO.File]::ReadAllText((LP $p)) }
-function Write-Text([string]$p, [string]$text) { [IO.File]::WriteAllText((LP $p), $text, $Utf8) }
+function Read-Text([string]$p) { return [IO.File]::ReadAllText((LongPath $p)) }
+function Write-Text([string]$p, [string]$text) { [IO.File]::WriteAllText((LongPath $p), $text, $Utf8) }
 function Test-Text([string]$p) {
-  $fs = [IO.File]::OpenRead((LP $p))
+  $fs = [IO.File]::OpenRead((LongPath $p))
   try { $buf = New-Object byte[] 8000; $n = $fs.Read($buf, 0, $buf.Length) } finally { $fs.Close() }
   if ($n -eq 0) { return $false }
   for ($i = 0; $i -lt $n; $i++) { if ($buf[$i] -eq 0) { return $false } }
@@ -185,11 +185,11 @@ function Edit-Text([string]$p, [scriptblock]$fix) {
 
 function Get-Sha256([string]$p) {
   $sha = [Security.Cryptography.SHA256]::Create()
-  $fs = [IO.File]::OpenRead((LP $p))
+  $fs = [IO.File]::OpenRead((LongPath $p))
   try { return (-join ($sha.ComputeHash($fs) | ForEach-Object { $_.ToString('x2') })) } finally { $fs.Close(); $sha.Dispose() }
 }
 function Test-SameFile([string]$a, [string]$b) {
-  if ((New-Object IO.FileInfo (LP $a)).Length -ne (New-Object IO.FileInfo (LP $b)).Length) { return $false }
+  if ((New-Object IO.FileInfo (LongPath $a)).Length -ne (New-Object IO.FileInfo (LongPath $b)).Length) { return $false }
   return (Get-Sha256 $a) -eq (Get-Sha256 $b)
 }
 
@@ -340,23 +340,23 @@ function Backup-Item($it, [string]$out) {
   switch -Regex ($it.Hint) {
     '^dotfiles$' {
       New-Dir $dst
-      foreach ($f in $DotfileNames) { $p = J $HomeDir $f; if (Test-File $p) { [IO.File]::Copy((LP $p), (LP (J $dst $f)), $true) } }
+      foreach ($f in $DotfileNames) { $p = J $HomeDir $f; if (Test-File $p) { [IO.File]::Copy((LongPath $p), (LongPath (J $dst $f)), $true) } }
       return $true
     }
     '^ssh$'        { return (Copy-Tree $it.Src $dst @() @('agent.*', '*.sock')) }
     '^gnupg$'      { return (Copy-Tree $it.Src $dst @() @('S.*', '*.lock', 'random_seed')) }
     '^cloud-cli$'  { return (Copy-Tree $it.Src $dst @('cache', 'http-cache', 'logs', 'commands', 'telemetry', 'buildx') @()) }
-    '^xdg-config$' { if (Test-File $it.Src) { New-Dir (Split-Path -Parent $dst); [IO.File]::Copy((LP $it.Src), (LP $dst), $true); return $true }; return (Copy-Tree $it.Src $dst) }
+    '^xdg-config$' { if (Test-File $it.Src) { New-Dir (Split-Path -Parent $dst); [IO.File]::Copy((LongPath $it.Src), (LongPath $dst), $true); return $true }; return (Copy-Tree $it.Src $dst) }
     '^(vscode|vscode-insiders|cursor|vscodium|sublime)$' { return (Copy-Tree $it.Src $dst $ExclEditor @()) }
     '^(firefox|zen|thunderbird)$' { return (Copy-Tree $it.Src $dst $ExclMozilla @('parent.lock', 'lock', '.parentlock')) }
     '^chromium$' {
       # Only what moves between computers: bookmarks per profile, and profile names.
       # Passwords and cookies are encrypted to this PC (DPAPI).
       New-Dir $dst
-      [IO.File]::Copy((LP (J $it.Src 'Local State')), (LP (J $dst 'Local State')), $true)
-      foreach ($d in [IO.Directory]::GetDirectories((LP $it.Src))) {
+      [IO.File]::Copy((LongPath (J $it.Src 'Local State')), (LongPath (J $dst 'Local State')), $true)
+      foreach ($d in [IO.Directory]::GetDirectories((LongPath $it.Src))) {
         $b = J $d 'Bookmarks'
-        if ([IO.File]::Exists($b)) { $t = J $dst (Split-Path -Leaf $d); New-Dir $t; [IO.File]::Copy($b, (LP (J $t 'Bookmarks')), $true) }
+        if ([IO.File]::Exists($b)) { $t = J $dst (Split-Path -Leaf $d); New-Dir $t; [IO.File]::Copy($b, (LongPath (J $t 'Bookmarks')), $true) }
       }
       return $true
     }
@@ -462,7 +462,7 @@ function Invoke-Backup {
   [void]$report.Append("`n## Left out on purpose`n`n- Caches and things a tool rebuilds: $($ExclProject -join ', ')`n- Browser passwords and cookies for Chrome, Edge, Brave and other Chromium browsers: Windows encrypts them to this PC. Only bookmarks are saved; sign in on the new computer to bring the rest back.`n- Programs themselves. ``Configs/manifests/winget.json`` lists what was installed; the restore matches it to the new OS.`n`n**This folder holds your SSH keys, tokens and passwords files. Keep it private and delete it once the new computer is set up.**`n")
   Write-Text (J $Out 'MIGRATION_REPORT.md') $report.ToString()
   foreach ($f in 'migrate.sh', 'migrate.ps1', 'Migrate.cmd', 'apps.tsv') {
-    if (Test-File (J $ScriptDir $f)) { [IO.File]::Copy((LP (J $ScriptDir $f)), (LP (J $Out $f)), $true) }
+    if (Test-File (J $ScriptDir $f)) { [IO.File]::Copy((LongPath (J $ScriptDir $f)), (LongPath (J $Out $f)), $true) }
   }
   if (-not (Test-File (J $Out 'migrate.sh'))) { Warn "migrate.sh isn't next to this script, so the backup can't restore onto a Mac or Linux PC by itself" }
   Write-Text (J $Out 'transfer-size.txt') "$(Get-SizeBytes $Out)`n"
@@ -497,13 +497,13 @@ function Move-Or-Copy([string]$src, [string]$dst) {
   New-Dir (Split-Path -Parent $dst)
   if (Test-Dir $src) {
     if ($script:Mode -eq 'move') {
-      try { [IO.Directory]::Move((LP $src), (LP $dst)); return } catch { Write-Log "directory move fell back to per-file: $_" }
+      try { [IO.Directory]::Move((LongPath $src), (LongPath $dst)); return } catch { Write-Log "directory move fell back to per-file: $_" }
     }
     New-Dir $dst
     foreach ($rel in (Get-Files $src)) { Move-Or-Copy (J $src $rel) (J $dst $rel) }
     return
   }
-  if ($script:Mode -eq 'move') { [IO.File]::Move((LP $src), (LP $dst)) } else { [IO.File]::Copy((LP $src), (LP $dst), $false) }
+  if ($script:Mode -eq 'move') { [IO.File]::Move((LongPath $src), (LongPath $dst)) } else { [IO.File]::Copy((LongPath $src), (LongPath $dst), $false) }
 }
 
 function Place-File([string]$src, [string]$dst) {
@@ -511,7 +511,7 @@ function Place-File([string]$src, [string]$dst) {
     if (Test-File $dst) {
       if (Test-SameFile $src $dst) {
         $script:Same++
-        if ($script:Mode -eq 'move') { [IO.File]::Delete((LP $src)) }
+        if ($script:Mode -eq 'move') { [IO.File]::Delete((LongPath $src)) }
         return $true
       }
       $alt = Get-ConflictName $dst
@@ -533,7 +533,7 @@ function Place([string]$src, [string]$dst) {
   if ($DryRun) { Info "would put $($src.Substring($script:Dir.Length + 1)) $($Glyph.arrow) $dst"; return $true }
   if (Test-Dir $src) {
     if (-not (Test-Any $dst) -or ((Test-Dir $dst) -and (Test-DirEmpty $dst))) {
-      if (Test-Dir $dst) { [IO.Directory]::Delete((LP $dst)) }
+      if (Test-Dir $dst) { [IO.Directory]::Delete((LongPath $dst)) }
       $n = @(Get-Files $src).Count
       try { Move-Or-Copy $src $dst; $script:Files += $n; return $true } catch { Fail "Couldn't write $dst"; Write-Log "$_"; return $false }
     }
@@ -547,8 +547,8 @@ function Place([string]$src, [string]$dst) {
 
 function Remove-EmptyDirs([string]$d) {
   if (-not (Test-Dir $d)) { return }
-  foreach ($s in [IO.Directory]::GetDirectories((LP $d))) { Remove-EmptyDirs $s }
-  if (Test-DirEmpty $d) { try { [IO.Directory]::Delete((LP $d)) } catch { } }
+  foreach ($s in [IO.Directory]::GetDirectories((LongPath $d))) { Remove-EmptyDirs $s }
+  if (Test-DirEmpty $d) { try { [IO.Directory]::Delete((LongPath $d)) } catch { } }
 }
 
 function State-Has([string]$line) { return (Test-File $script:State) -and ((Get-Content -LiteralPath $script:State) -contains $line) }
@@ -632,7 +632,7 @@ function Restore-Ssh([string]$src) {
         $have = @{}; foreach ($l in (Get-Content -LiteralPath $kh)) { $have[$l] = 1 }
         $add = @(Get-Content -LiteralPath $f | Where-Object { $_ -and -not $have.ContainsKey($_) })
         if ($add.Count) { [IO.File]::AppendAllText($kh, (($add -join "`n") + "`n")) }
-        if ($script:Mode -eq 'move') { [IO.File]::Delete((LP $f)) }
+        if ($script:Mode -eq 'move') { [IO.File]::Delete((LongPath $f)) }
       } else { Place $f $kh | Out-Null }
     } elseif ($leaf -match '^(known_hosts\.old|.*\.log|agent\..*)$') {
       continue
@@ -677,7 +677,7 @@ function Restore-CloudCli([string]$src) {
     }
     default  { $dst = J $script:Extras 'Settings' $leaf }
   }
-  foreach ($rel in @(Get-Files $src)) { if ((New-Object IO.FileInfo (LP (J $src $rel))).Length -lt 1MB) { Edit-Text (J $src $rel) { param($t) Fix-Home $t } } }
+  foreach ($rel in @(Get-Files $src)) { if ((New-Object IO.FileInfo (LongPath (J $src $rel))).Length -lt 1MB) { Edit-Text (J $src $rel) { param($t) Fix-Home $t } } }
   if (Place $src $dst) { Lock-Path $dst -Tree }
 }
 
@@ -782,7 +782,7 @@ function Restore-Mozilla([string]$src, [string]$hint, [string]$label) {
     if (-not (Place $pdir $dest)) { continue }
     State-Add $dest
     if ($DryRun) { continue }
-    foreach ($junk in 'compatibility.ini', 'parent.lock', '.parentlock', 'lock') { $j = J $dest $junk; if (Test-File $j) { [IO.File]::Delete((LP $j)) } }
+    foreach ($junk in 'compatibility.ini', 'parent.lock', '.parentlock', 'lock') { $j = J $dest $junk; if (Test-File $j) { [IO.File]::Delete((LongPath $j)) } }
     $iniText = Read-Text (J $base 'profiles.ini')
     if ($iniText -notmatch [regex]::Escape("Path=Profiles/$newbase") + '\r?\n') {
       $n = 0; while ($iniText -match "\[Profile$n\]") { $n++ }
@@ -802,7 +802,7 @@ function Export-Bookmarks([string]$ud, [string]$out, [string]$label) {
   $names = @{}
   try { $ls = Read-Text (J $ud 'Local State') | ConvertFrom-Json; foreach ($k in $ls.profile.info_cache.PSObject.Properties) { $names[$k.Name] = $k.Value.name } } catch { }
   $count = 0
-  foreach ($d in [IO.Directory]::GetDirectories((LP $ud))) {
+  foreach ($d in [IO.Directory]::GetDirectories((LongPath $ud))) {
     $bm = J $d 'Bookmarks'
     if (-not [IO.File]::Exists($bm)) { continue }
     try { $j = [IO.File]::ReadAllText($bm) | ConvertFrom-Json } catch { continue }
@@ -845,12 +845,12 @@ function Restore-Chromium([string]$src, [string]$label) {
 
 function Restore-Minecraft([string]$src) {
   $base = J $AppData '.minecraft'
-  foreach ($e in [IO.Directory]::GetFileSystemEntries((LP $src))) {
+  foreach ($e in [IO.Directory]::GetFileSystemEntries((LongPath $src))) {
     $name = Split-Path -Leaf $e
     if ($name -match '^(launcher_.*|.*\.(exe|dll|jar)|versions|libraries|assets|runtime|logs|crash-reports|webcache.*)$') { continue }
     $e = J $src $name
     if ($name -eq 'saves') {
-      foreach ($w in [IO.Directory]::GetDirectories((LP $e))) {
+      foreach ($w in [IO.Directory]::GetDirectories((LongPath $e))) {
         $dst = Fresh-Dest (J $base 'saves' (Split-Path -Leaf $w))
         if (Place (J $e (Split-Path -Leaf $w)) $dst) { State-Add $dst }
       }
@@ -897,7 +897,7 @@ function Restore-Entry([string]$hint, [string]$rel, [string]$label) {
     else { Fail "${label}: couldn't make a working copy (disk full?); skipped"; return }
     if ($hint -eq 'cloud-cli' -or $hint -eq 'xdg-config') {
       # Their handlers go by the folder's name.
-      $named = J $scratch (Split-Path -Leaf $rel); [IO.Directory]::Move((LP $src), (LP $named)); $src = $named
+      $named = J $scratch (Split-Path -Leaf $rel); [IO.Directory]::Move((LongPath $src), (LongPath $named)); $src = $named
     }
   }
   try {
