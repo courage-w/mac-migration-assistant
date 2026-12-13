@@ -69,6 +69,14 @@ try {
   Run (Join-Path $Work 'v') @('restore', '-Dir', $bak, '-VerifyOnly')
   Check 'verify-only passes' { $script:Rc -eq 0 }
 
+  # The desktop app starts the script from a \\?\C:\... resource path.
+  $plain = $Script; $Script = '\\?\' + $plain
+  Run $src @('backup', '-Out', (Join-Path $Work 'bak-long'), '-Yes')
+  $Script = $plain
+  Check 'started from a \\?\ path, backup exits 0' { $script:Rc -eq 0 }
+  if ($script:Rc -ne 0) { Write-Host $script:Out }
+  Check 'started from a \\?\ path, restore tools copied in' { Test-Path "$Work\bak-long\migrate.sh" }
+
   Write-Host ''; Write-Host 'Windows -> Windows'
   $dst = Join-Path $Work 'dst'
   Copy-Item -Recurse $bak "$Work\bak-copy"

@@ -135,10 +135,37 @@ pub fn scripts_dir(resource_dir: Option<PathBuf>) -> Option<PathBuf> {
     candidates
         .into_iter()
         .find(|d| d.join("migrate.sh").is_file() && d.join("migrate.ps1").is_file())
+        .map(plain_path)
+}
+
+/// Windows hands out resource folders as `\\?\C:\...`; Windows PowerShell 5.1's
+/// Join-Path can't take a drive from that form, so give scripts the ordinary path.
+pub fn plain_path(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn plain_path_drops_the_long_path_prefix() {
+        assert_eq!(
+            plain_path(r"\\?\D:\a\scripts".into()),
+            PathBuf::from(r"D:\a\scripts")
+        );
+        assert_eq!(
+            plain_path(r"\\?\UNC\srv\share\x".into()),
+            PathBuf::from(r"\\srv\share\x")
+        );
+        assert_eq!(plain_path("/usr/lib/x".into()), PathBuf::from("/usr/lib/x"));
+    }
+
     use super::*;
     use crate::protocol::{backup_args, BackupOpts};
     use std::fs;

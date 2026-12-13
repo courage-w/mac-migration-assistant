@@ -31,6 +31,9 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $AppVersion = '2.1.0'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Started as \\?\C:\...: Windows PowerShell's Join-Path can't take a drive from that form.
+if ("$ScriptDir".StartsWith('\\?\UNC\')) { $ScriptDir = '\\' + $ScriptDir.Substring(8) }
+elseif ("$ScriptDir".StartsWith('\\?\')) { $ScriptDir = $ScriptDir.Substring(4) }
 
 function Show-Usage {
   @'
