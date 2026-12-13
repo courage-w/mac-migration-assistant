@@ -42,6 +42,18 @@ function findFile(dir, name) {
   return null;
 }
 
+// Every file under DIR except the backup itself and the web view's own data.
+function listTree(dir, rel = '') {
+  const out = [];
+  for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+    const r = path.join(rel, e.name);
+    if (r === 'migration_backup' || /^(\.local|\.cache|AppData)$/.test(r)) continue;
+    out.push(r);
+    if (e.isDirectory()) out.push(...listTree(dir, r));
+  }
+  return out.sort();
+}
+
 // Where nvim keeps its config on each OS.
 const nvim = home => (WIN ? path.join(home, 'AppData', 'Local', 'nvim', 'init.lua') : path.join(home, '.config', 'nvim', 'init.lua'));
 
@@ -148,6 +160,17 @@ try {
   await w.click('#rCheck');
   check('checking finishes', await w.waitFor('#done', 120000));
   check('the backup is intact', (await w.text('#doneTitle')) === 'The backup is intact');
+  await w.click('#done [data-home]');
+  await w.waitFor('#found .found button[data-dir]', 30000);
+  await w.click('#found .found button[data-dir]');
+  await w.waitFor('#rReview');
+  // The web view keeps its own data under the home folder; compare before and after.
+  const before = listTree(dst).join('\n');
+  await w.click('#rDry');
+  await w.click('#rGo');
+  check('preview finishes', await w.waitFor('#done', 120000) && (await w.text('#doneTitle')) === 'Preview finished');
+  check('preview lists the moves', /move/.test(await w.text('#doneNext')) && (await w.run('return document.querySelectorAll("#doneNext li").length')) > 3);
+  check('preview changed nothing', listTree(dst).join('\n') === before);
   await w.click('#done [data-home]');
   await w.waitFor('#found .found button[data-dir]', 30000);
   await w.click('#found .found button[data-dir]');

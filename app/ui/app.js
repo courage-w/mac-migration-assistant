@@ -222,7 +222,7 @@ const TITLES = { check: 'Checking the backup', backup: 'Backing up', restore: 'R
 let run = null;
 
 function runVisible(kind, cmd, args) {
-  run = { kind, results: {}, next: [], warns: [], fails: [], die: null, raw: [], lastStep: '' };
+  run = { kind, results: {}, next: [], warns: [], fails: [], die: null, raw: [], said: [], lastStep: '' };
   show('run');
   $('#runTitle').textContent = TITLES[kind];
   $('#runStep').textContent = 'Starting…';
@@ -259,7 +259,7 @@ function handle(ev) {
       $('#pLabel').textContent = `${ev.done} of ${ev.total}${ev.label ? ' · ' + ev.label : ''}`;
       break;
     }
-    case 'ok': case 'info': feed(ev.kind, ev.text); break;
+    case 'ok': case 'info': feed(ev.kind, ev.text); if (run.said.length < 2000) run.said.push(ev.text); break;
     case 'warn': run.warns.push(ev.text); feed('warn', ev.text); break;
     case 'fail': run.fails.push(ev.text); feed('fail', ev.text); break;
     case 'die': run.die = ev.text; feed('die', ev.text); break;
@@ -302,7 +302,7 @@ function finished(x) {
   } else if (r.kind === 'check') {
     state = 'ok'; title = 'The backup is intact'; lede = 'Every file matches the checksum taken on the old computer.';
   } else if (r.kind === 'preview') {
-    state = 'ok'; title = 'Preview finished'; lede = 'Nothing was changed. Every move it would make is listed below under "Show everything".';
+    state = 'ok'; title = 'Preview finished'; lede = 'Nothing was changed. This is what restoring would do.';
   } else {
     state = r.warns.length ? 'warn' : 'ok'; title = 'Restored';
     lede = r.fails.length ? `Done, with ${plural(r.fails.length, 'problem')} listed below.` : 'Everything chosen is in place. A few things may still need you; they\'re listed below.';
@@ -326,7 +326,10 @@ function finished(x) {
   }
   $('#doneProblems').innerHTML = problems.length
     ? `<div class="list"><h2>Worth a look</h2><ul>${problems.map(([k, t]) => `<li>${k === 'fail' ? '<b>Failed:</b> ' : ''}${esc(t)}</li>`).join('')}</ul></div>` : '';
-  $('#doneNext').innerHTML = r.next.length
+  const moves = r.kind === 'preview' ? r.said.filter(t => t.startsWith('would ')) : [];
+  $('#doneNext').innerHTML = moves.length
+    ? `<div class="list"><h2>${plural(moves.length, 'move')}</h2><ul>${moves.map(t => `<li>${esc(t.replace(/^would put /, ''))}</li>`).join('')}</ul></div>`
+    : r.next.length
     ? `<div class="list"><h2>Still to do</h2><ol>${r.next.map(t => `<li>${esc(t)}</li>`).join('')}</ol></div>` : '';
   $('#raw2').textContent = r.raw.join('\n');
 }

@@ -1179,7 +1179,7 @@ function Invoke-Restore {
     $i++; if ($UI) { Ev progress $i $ordered.Count $e.Label }
     if (& $wanted $e) { Restore-Entry $e.Hint $e.Rel $e.Label }
   }
-  if (-not $DryRun -and ($want.Contains(',all,') -or $want.Contains(',apps,') -or $want.Contains(',Configs,'))) { Offer-Apps }
+  if (-not $DryRun -and ($want.Contains(',all,') -or $want.Contains(',apps,'))) { Offer-Apps }
   if (-not $DryRun -and $script:Mode -eq 'move') { foreach ($c in 'Configs', 'Projects', 'Browser_Profiles', 'Media_Docs', 'Game_Saves') { Remove-EmptyDirs (J $script:Dir $c) } }
 
   Step 'Done'

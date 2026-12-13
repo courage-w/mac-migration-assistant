@@ -68,7 +68,8 @@ jobs:
           APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/Migration Assistant.app"
           lipo -archs "$APP/Contents/MacOS/migration-assistant"
           test -f "$APP/Contents/Resources/scripts/migrate.sh"
-          HOME="$H" MMA_SMOKE=1 timeout 120 "$APP/Contents/MacOS/migration-assistant"
+          # macOS has no timeout(1); perl alarm survives the exec and ends a hung run.
+          HOME="$H" MMA_SMOKE=1 perl -e 'alarm shift; exec @ARGV or die "$!"' 120 "$APP/Contents/MacOS/migration-assistant"
       - name: Self-test the installed app (Windows setup.exe)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -83,6 +84,7 @@ jobs:
           $env:USERPROFILE = $h; $env:APPDATA = "$h\AppData\Roaming"; $env:LOCALAPPDATA = "$h\AppData\Local"
           $env:MIGRATE_OS = 'windows'; $env:MMA_SMOKE = '1'
           $p = Start-Process $exe -PassThru
+          $null = $p.Handle  # without this, ExitCode can read back empty
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'self-test timed out' }
           if ($p.ExitCode -ne 0) { throw "self-test failed with $($p.ExitCode)" }
       - name: End-to-end test through the window (Linux)

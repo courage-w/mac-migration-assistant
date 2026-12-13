@@ -315,6 +315,10 @@ check "restore exits 0" [ "$RC" = 0 ] || printf '%s\n' "$OUT" | tail -5
 check "restore reports progress" grep -q "^@mma	progress	[0-9]*	[0-9]" <<<"$OUT"
 check "restore reports its log" grep -q "^@mma	result	log	" <<<"$OUT"
 check "restore reports the app list" grep -q "^@mma	result	apps	.*Brewfile" <<<"$OUT"
+ui mac "$WORK/h13" restore --dir "$WORK/uibak" --yes --copy --only Configs
+check "--only Configs makes no app list" hasnt /dev/stdin "result	apps" <<<"$OUT"
+ui mac "$WORK/h14" restore --dir "$WORK/uibak" --yes --copy --only Configs,apps
+check "--only Configs,apps makes one" grep -q "^@mma	result	apps	" <<<"$OUT"
 ui linux "$WORK/h12" restore --dir "$WORK"
 check "a refusal is a die event" grep -q "^@mma	die	" <<<"$OUT"
 

@@ -202,6 +202,8 @@ MIGRATE_UI=1 win "$WORK/win8" restore -Dir "$WORK/lbak" -Yes -Copy -SkipVerify
 check "restore from Linux exits 0" [ "$RC" = 0 ] || printf '%s\n' "$OUT" | tail -5
 check "restore reports the app list" grep -q "^@mma	result	apps	.*install-apps.ps1" <<<"$OUT"
 check "restore reports what's left to do" grep -q "^@mma	next	" <<<"$OUT"
+MIGRATE_UI=1 win "$WORK/win9" restore -Dir "$WORK/lbak" -Yes -Copy -SkipVerify -Only Configs
+check "-Only Configs makes no app list" sh -c '! grep -q "result	apps" "$1"' _ /dev/stdin <<<"$OUT"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAILED"
 [ "$FAILED" = 0 ]

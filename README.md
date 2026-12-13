@@ -100,6 +100,7 @@ migrate.sh restore [--dir PATH | --pull USER@HOST --remote PATH [--into PATH]]
 ```bash
 bash migrate.sh backup --only ssh,gnupg,dotfiles     # just keys and config
 bash migrate.sh restore --only vscode                # after installing VS Code, to add extensions
+bash migrate.sh restore --only Configs,apps          # settings and keys, plus the app list
 bash migrate.sh restore --verify-only                # is the copy intact?
 ```
 

@@ -1649,7 +1649,8 @@ run_restore() {
     done 3< "$DIR/restore-map.tsv"
   done
 
-  if [ "$DRY" = 0 ] && { case "$WANT" in *",all,"*|*",apps,"*|*",Configs,"*) true ;; *) false ;; esac; }; then
+  # The app list comes with a full restore, or when "apps" is named (asked, or in --only).
+  if [ "$DRY" = 0 ] && { case "$WANT" in *",all,"*|*",apps,"*) true ;; *) false ;; esac; }; then
     offer_apps
   fi
 
