@@ -307,6 +307,23 @@ fn quit(app: AppHandle, state: State<AppState>) {
     app.exit(0);
 }
 
+/// WebView2 browser arguments. Tauri's own defaults, plus anything a WebDriver
+/// (msedgedriver) asks for: once an app sets its own arguments WebView2 ignores
+/// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so the window test could never attach.
+#[cfg(windows)]
+fn browser_args() -> String {
+    let mut args = String::from(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required",
+    );
+    if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        if !extra.trim().is_empty() {
+            args.push(' ');
+            args.push_str(extra.trim());
+        }
+    }
+    args
+}
+
 pub fn run() {
     let state = AppState::default();
     let st = state.clone();
@@ -314,6 +331,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(state)
+        .setup(|app| {
+            let conf = app.config().app.windows[0].clone();
+            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?;
+            #[cfg(windows)]
+            let builder = builder.additional_browser_args(&browser_args());
+            builder.build()?;
+            Ok(())
+        })
         .on_window_event(move |w, e| {
             // Closing mid-run would leave half-moved files; let the window ask first.
             if let WindowEvent::CloseRequested { api, .. } = e {

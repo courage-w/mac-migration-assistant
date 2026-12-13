@@ -115,26 +115,6 @@ jobs:
           node tests/e2e.mjs
           if ($LASTEXITCODE -ne 0) {
             if (Test-Path $log) { Get-Content $log -Tail 80 }
-            # Probe: does a session open with the runner's real profile?
-            $drv = Start-Process tauri-driver -ArgumentList '--port','4455','--native-driver',"$d\msedgedriver.exe" -PassThru
-            Start-Sleep 3
-            $body = @{ capabilities = @{ alwaysMatch = @{ 'tauri:options' = @{ application = (Resolve-Path 'src-tauri/target/debug/migration-assistant.exe').Path } } } } | ConvertTo-Json -Depth 6
-            try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4455/session -Body $body -ContentType 'application/json' -TimeoutSec 90 | ConvertTo-Json -Depth 3 } catch { Write-Host "probe: $_" }
-            Stop-Process -Id $drv.Id -Force; Get-Process migration-assistant -ErrorAction SilentlyContinue | Stop-Process -Force
-            $exe = (Resolve-Path 'src-tauri/target/debug/migration-assistant.exe').Path
-            Write-Host '--- debug build self-test'
-            $env:MMA_SMOKE = '1'; & $exe 2>&1 | Select-Object -Last 20; Write-Host "exit $LASTEXITCODE"; $env:MMA_SMOKE = $null
-            Write-Host '--- web view with a fixed debugging port'
-            $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
-            $out = Join-Path $env:RUNNER_TEMP 'app-out.txt'
-            $p = Start-Process $exe -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err"
-            Start-Sleep 15
-            Write-Host "app running: $(-not $p.HasExited)"
-            try { Invoke-RestMethod http://127.0.0.1:9333/json/version | ConvertTo-Json } catch { Write-Host "no debugging port: $_" }
-            Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 3 | ForEach-Object { $_.CommandLine.Substring(0, [Math]::Min(400, $_.CommandLine.Length)) }
-            Get-ChildItem -Recurse -Filter DevToolsActivePort -ErrorAction SilentlyContinue $env:LOCALAPPDATA, (Split-Path $exe), $env:TEMP | ForEach-Object FullName
-            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-            Get-Content $out, "$out.err" -ErrorAction SilentlyContinue | Select-Object -Last 30
             exit 1
           }
       - uses: actions/upload-artifact@v4
