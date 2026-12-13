@@ -1,6 +1,6 @@
 [package]
 name = "migration-assistant"
-version = "2.1.0"
+version = "2.1.1"
 description = "Moves a developer's setup between Windows, macOS and Linux"
 license = "MIT"
 edition = "2021"
