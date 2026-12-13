@@ -154,6 +154,7 @@ pub fn find(home: &Path) -> Vec<Found> {
     out
 }
 
+#[cfg(unix)]
 fn list_dirs(p: &Path) -> Vec<PathBuf> {
     fs::read_dir(p)
         .map(|r| {
@@ -165,6 +166,7 @@ fn list_dirs(p: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+#[cfg(unix)]
 fn name_of(p: &Path) -> String {
     p.file_name()
         .map(|n| n.to_string_lossy().into_owned())

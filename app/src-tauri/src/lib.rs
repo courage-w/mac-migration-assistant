@@ -35,6 +35,8 @@ struct EnvInfo {
     default_out: String,
     version: &'static str,
     scripts_found: bool,
+    /// MMA_SMOKE=1: the window checks itself (scan through the real scripts) and quits.
+    smoke: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -68,8 +70,15 @@ fn this_os() -> &'static str {
     }
 }
 
+/// The home folder the scripts will use: they read USERPROFILE on Windows and
+/// HOME elsewhere, so the window follows the same variable.
 fn home(app: &AppHandle) -> PathBuf {
-    app.path().home_dir().unwrap_or_else(|_| PathBuf::from("."))
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(var)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| app.path().home_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 #[tauri::command]
@@ -83,6 +92,7 @@ fn env_info(app: AppHandle, state: State<AppState>) -> EnvInfo {
         default_out: out.display().to_string(),
         version: env!("CARGO_PKG_VERSION"),
         scripts_found: runner::scripts_dir(app.path().resource_dir().ok()).is_some(),
+        smoke: smoke_mode(),
     }
 }
 
@@ -276,6 +286,19 @@ fn reveal_path(app: AppHandle, state: State<AppState>, path: String) -> Result<(
         .map_err(|e| e.to_string())
 }
 
+fn smoke_mode() -> bool {
+    std::env::var("MMA_SMOKE").is_ok_and(|v| v == "1")
+}
+
+/// End of a self-test run: print the verdict and exit with it.
+#[tauri::command]
+fn smoke_exit(app: AppHandle, ok: bool, detail: String) {
+    if smoke_mode() {
+        println!("smoke: {} {detail}", if ok { "ok" } else { "FAIL" });
+        app.exit(if ok { 0 } else { 1 });
+    }
+}
+
 #[tauri::command]
 fn quit(app: AppHandle, state: State<AppState>) {
     if let Some(pid) = state.0.lock().unwrap().pid {
@@ -311,7 +334,8 @@ pub fn run() {
             askpass_answer,
             open_path,
             reveal_path,
-            quit
+            quit,
+            smoke_exit
         ])
         .run(tauri::generate_context!())
         .expect("error while running Migration Assistant");

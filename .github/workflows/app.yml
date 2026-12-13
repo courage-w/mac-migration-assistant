@@ -52,13 +52,52 @@ jobs:
         run: cargo test
       - name: Build installers (unsigned)
         run: npx tauri build ${{ matrix.args }}
-      - name: End-to-end test through the window
+      # The self-test (MMA_SMOKE=1) opens the real window, scans a test home
+      # through the bundled scripts, and exits 0 only if it found what it should.
+      - name: Self-test the installed app (Linux .deb)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y webkit2gtk-driver xvfb
+          sudo apt-get install -y xvfb
+          sudo dpkg -i src-tauri/target/release/bundle/deb/*.deb
+          H="$(mktemp -d)"; mkdir -p "$H/.ssh"; echo key > "$H/.ssh/id_ed25519"; printf '[user]\n\tname = t\n' > "$H/.gitconfig"
+          HOME="$H" MMA_SMOKE=1 timeout 120 xvfb-run -a /usr/bin/migration-assistant
+      - name: Self-test the app bundle (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          H="$(mktemp -d)"; mkdir -p "$H/.ssh"; echo key > "$H/.ssh/id_ed25519"; printf '[user]\n\tname = t\n' > "$H/.gitconfig"
+          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/Migration Assistant.app"
+          lipo -archs "$APP/Contents/MacOS/migration-assistant"
+          test -f "$APP/Contents/Resources/scripts/migrate.sh"
+          HOME="$H" MMA_SMOKE=1 timeout 120 "$APP/Contents/MacOS/migration-assistant"
+      - name: Self-test the installed app (Windows setup.exe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Join-Path $env:LOCALAPPDATA 'Migration Assistant\migration-assistant.exe'
+          if (-not (Test-Path $exe)) { throw "not installed at $exe" }
+          $h = Join-Path $env:RUNNER_TEMP 'smoke-home'
+          New-Item -ItemType Directory -Force "$h\.ssh", "$h\AppData\Roaming", "$h\AppData\Local" | Out-Null
+          Set-Content "$h\.ssh\id_ed25519" 'key'; Set-Content "$h\.gitconfig" "[user]`n`tname = t"
+          $env:USERPROFILE = $h; $env:APPDATA = "$h\AppData\Roaming"; $env:LOCALAPPDATA = "$h\AppData\Local"
+          $env:MIGRATE_OS = 'windows'; $env:MMA_SMOKE = '1'
+          $p = Start-Process $exe -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'self-test timed out' }
+          if ($p.ExitCode -ne 0) { throw "self-test failed with $($p.ExitCode)" }
+      - name: End-to-end test through the window (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y webkit2gtk-driver
           cargo install tauri-driver --locked
           npx tauri build --debug --no-bundle
           xvfb-run -a node tests/e2e.mjs
+      - name: End-to-end test through the window (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cargo install tauri-driver --locked
+          npx tauri build --debug --no-bundle
+          node tests/e2e.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: migration-assistant-${{ runner.os }}

@@ -70,6 +70,7 @@ pub fn new_dir() -> std::io::Result<PathBuf> {
     let base = std::env::temp_dir();
     for n in 0..100u32 {
         let d = base.join(format!("mma-askpass-{}-{n}", std::process::id()));
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut b = fs::DirBuilder::new();
         #[cfg(unix)]
         {

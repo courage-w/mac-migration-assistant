@@ -89,6 +89,7 @@ form#paneNet .btn{justify-self:start}
 
 .bar{position:sticky;bottom:0;margin-top:auto;padding:16px 0 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;background:linear-gradient(to bottom,transparent,var(--bg) 30%)}
 .bar>span{color:var(--mut);font-size:14px}
+.bar .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
 
 .progress{height:6px;border-radius:999px;background:var(--line);overflow:hidden}
 .progress i{display:block;height:100%;width:0;background:var(--acc);border-radius:inherit;transition:width .25s}

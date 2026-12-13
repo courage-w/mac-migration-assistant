@@ -184,6 +184,9 @@ async function openBackup(dir) {
   $('#rTotal').textContent = info.portabilityIssues ? `${plural(info.portabilityIssues, 'file')} may need renaming here; you'll get the list.` : '';
 }
 $('#rBack').addEventListener('click', () => $('#goRestore').click());
+$('#rCheck').addEventListener('click', () => {
+  runVisible('check', 'start_restore', { opts: { source: { type: 'folder', dir: info.dir }, only: [], copy: false, dryRun: false, skipVerify: false, verifyOnly: true } });
+});
 
 $('#rGo').addEventListener('click', () => {
   const cats = [...document.querySelectorAll('#rCats input[data-rcat]')].filter(i => i.checked).map(i => i.dataset.rcat);
@@ -215,7 +218,7 @@ function runCollect(cmd, args) {
   });
 }
 
-const TITLES = { backup: 'Backing up', restore: 'Restoring', preview: 'Previewing the restore', pull: 'Restoring from the old computer' };
+const TITLES = { check: 'Checking the backup', backup: 'Backing up', restore: 'Restoring', preview: 'Previewing the restore', pull: 'Restoring from the old computer' };
 let run = null;
 
 function runVisible(kind, cmd, args) {
@@ -276,7 +279,7 @@ $('#run details.raw').addEventListener('toggle', e => { if (e.target.open) $('#r
 $('#cancel').addEventListener('click', async () => {
   const msg = run.kind === 'backup'
     ? 'Stop the backup? What was copied so far stays in the backup folder, but it won\'t be complete.'
-    : 'Stop now? Everything already in place stays. Running the restore again carries on where it stopped.';
+    : run.kind === 'check' ? 'Stop checking?' : 'Stop now? Everything already in place stays. Running the restore again carries on where it stopped.';
   if (!(await T.dialog.ask(msg, { title: 'Stop?', kind: 'warning', okLabel: 'Stop', cancelLabel: 'Keep going' }))) return;
   $('#cancel').disabled = true; $('#runNote').textContent = 'Stopping…';
   invoke('cancel_run');
@@ -291,11 +294,13 @@ function finished(x) {
     state = 'warn'; title = 'Stopped';
     lede = r.kind === 'backup' ? 'The backup isn\'t complete. Run it again to make a full one.' : 'Everything already in place stays. Restore again from the same folder to carry on.';
   } else if (!ok) {
-    state = 'bad'; title = r.kind === 'backup' ? 'The backup didn\'t finish' : 'The restore didn\'t finish';
+    state = 'bad'; title = r.kind === 'backup' ? 'The backup didn\'t finish' : r.kind === 'check' ? 'Some files don\'t match' : 'The restore didn\'t finish';
     lede = r.die || (r.fails.length ? `${plural(r.fails.length, 'thing')} went wrong. The list is below.` : 'Something went wrong. The details are at the bottom.');
   } else if (r.kind === 'backup') {
     state = r.warns.length ? 'warn' : 'ok'; title = 'Backup ready';
     lede = `It's in ${r.results.backup || out}. On the new computer, open Migration Assistant, choose Restore, and point it at this folder. It holds your keys and passwords, so keep it private and delete it once you're done.`;
+  } else if (r.kind === 'check') {
+    state = 'ok'; title = 'The backup is intact'; lede = 'Every file matches the checksum taken on the old computer.';
   } else if (r.kind === 'preview') {
     state = 'ok'; title = 'Preview finished'; lede = 'Nothing was changed. Every move it would make is listed below under "Show everything".';
   } else {
@@ -370,6 +375,22 @@ listen('mma-close-requested', async () => {
   if (ok) invoke('quit');
 });
 
+/* ---------------- self-test (MMA_SMOKE=1, used by CI) ---------------- */
+
+async function smoke() {
+  try {
+    if (!env.scriptsFound) throw new Error('scripts not found');
+    await invoke('find_backups');
+    const r = await runCollect('start_backup', { opts: { out: env.defaultOut, projects: [], only: [], dryRun: true, replace: false } });
+    if (r.die) throw new Error(r.die);
+    const hints = r.items.map(i => i.hint);
+    for (const want of ['ssh', 'dotfiles']) if (!hints.includes(want)) throw new Error(`scan missed ${want}: ${hints.join(',')}`);
+    await invoke('smoke_exit', { ok: true, detail: `${env.os} scan found ${hints.length} items` });
+  } catch (e) {
+    await invoke('smoke_exit', { ok: false, detail: String(e) });
+  }
+}
+
 /* ---------------- start ---------------- */
 
 (async () => {
@@ -377,6 +398,7 @@ listen('mma-close-requested', async () => {
   $('#thisPc').textContent = `This ${OS[env.os]} · ${env.version}`;
   $('#noScripts').hidden = env.scriptsFound;
   $('#nRemote').placeholder = '/Users/you/migration_backup or C:/Users/you/migration_backup';
+  if (env.smoke) return smoke();
   home();
 })();
 }
