@@ -205,5 +205,37 @@ check "restore reports what's left to do" grep -q "^@mma	next	" <<<"$OUT"
 MIGRATE_UI=1 win "$WORK/win9" restore -Dir "$WORK/lbak" -Yes -Copy -SkipVerify -Only Configs
 check "-Only Configs makes no app list" sh -c '! grep -q "result	apps" "$1"' _ /dev/stdin <<<"$OUT"
 
+echo; echo "Windows: folders it can't open"
+# Another program (or another user) can leave a folder this account isn't allowed to open.
+# That must never crash a backup: a locked destination gets a plain reason and a way out,
+# a locked source folder is skipped and named.
+LK="$WORK/locked"
+mkdir -p "$LK/migration_backup"; echo x > "$LK/migration_backup/stray"; chmod 000 "$LK/migration_backup"
+if ls "$LK/migration_backup" >/dev/null 2>&1; then
+  echo "  (running as root, which ignores permissions: skipped)"
+else
+  win "$W" backup -Out "$LK/migration_backup" -Yes
+  check "a locked destination stops with exit 1" [ "$RC" = 1 ] || printf '%s\n' "$OUT" | tail -5
+  check "it says why, and to choose another place" grep -q "won't let this account open .*migration_backup.*Choose another place with -Out, ideally a USB drive" <<<"$OUT" || printf '%s\n' "$OUT" | tail -5
+  check "it doesn't crash" sh -c '! grep -q "Something went wrong" "$1"' _ /dev/stdin <<<"$OUT"
+  MIGRATE_UI=1 win "$W" backup -Out "$LK/migration_backup" -Yes
+  check "the app gets the reason as a die event" grep -q "^@mma.die.Windows won't let this account open" <<<"$OUT" || printf '%s\n' "$OUT" | tail -5
+
+  W2="$WORK/winlocked"; cp -R "$W" "$W2"
+  mkdir -p "$W2/Documents/private" "$W2/Pictures" "$W2/Projects/secret"
+  echo s > "$W2/Documents/private/s.txt"; echo p > "$W2/Pictures/p.txt"
+  chmod 000 "$W2/Documents/private" "$W2/Pictures" "$W2/Projects/secret"
+  win "$W2" backup -Out "$WORK/wlbak" -Yes
+  check "a backup with locked folders in it still exits 0" [ "$RC" = 0 ] || printf '%s\n' "$OUT" | tail -8
+  check "the rest of Documents came" [ -f "$WORK/wlbak/Media_Docs/Documents/report.txt" ]
+  check "the locked folder in Documents is reported" grep -q "Documents: some files or folders couldn't be read" <<<"$OUT"
+  check "a locked Pictures folder is skipped with a word" grep -q "Skipped Pictures: Windows won't let this account open" <<<"$OUT"
+  check "a locked folder under Projects is skipped with a word" grep -q "Skipped .*secret while looking for projects" <<<"$OUT"
+  check "the backup is still complete enough to verify" sh -c '[ -s "$1/MANIFEST.sha256" ]' _ "$WORK/wlbak"
+  check "the same-drive warning shows" grep -q "same drive as your files" <<<"$OUT"
+  chmod 700 "$W2/Documents/private" "$W2/Pictures" "$W2/Projects/secret"
+fi
+chmod 700 "$LK/migration_backup"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAILED"
 [ "$FAILED" = 0 ]

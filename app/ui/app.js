@@ -85,7 +85,7 @@ function drawScan() {
     return `<div class="cat"><label><input type="checkbox" data-cat="${c}" ${offCats.has(c) ? '' : 'checked'}><b>${CAT[c]}</b><span class="mut">${plural(list.length, 'item')} · ${size(bytes)}</span></label>
       <details><summary>What's in it</summary><ul>${list.map(i => `<li><span>${esc(i.label)}</span><span>${size(i.bytes)}</span></li>`).join('')}</ul></details></div>`;
   }).join('');
-  $('#bOut').textContent = out;
+  showOut();
   $('#bProjList').textContent = extraProjects.length
     ? `Also searching ${extraProjects.join(', ')}`
     : 'Projects under Projects, code, dev, src, repos and the like are found on their own.';
@@ -113,8 +113,18 @@ $('#bOutPick').addEventListener('click', async () => {
   if (!d) return;
   const st = await invoke('path_state', { path: d });
   out = st.isBackup || /migration_backup$/i.test(d) ? d : d.replace(/[\\/]$/, '') + sep() + 'migration_backup';
-  $('#bOut').textContent = out;
+  showOut();
 });
+// Where the backup goes, and a word when that's the drive the files are on.
+function showOut() {
+  $('#bOut').textContent = out;
+  const drive = p => ((p || '').match(/^[A-Za-z]:/) || [''])[0].toUpperCase();
+  const same = env.os === 'windows' && drive(out) && drive(out) === drive(env.home);
+  $('#bOutNote').hidden = !same;
+  $('#bOutNote').textContent = same
+    ? `That's the same drive as your files (${drive(out)}). Copy the backup to a USB drive before you reset or format this PC, or choose a USB drive here.`
+    : '';
+}
 $('#bProjAdd').addEventListener('click', async () => {
   const d = await T.dialog.open({ directory: true, title: 'A folder with code projects in it', defaultPath: env.home });
   if (!d || extraProjects.includes(d)) return;
@@ -128,6 +138,9 @@ $('#bGo').addEventListener('click', async () => {
   const all = cats.length === new Set(scanItems.map(i => i.category)).size;
   const st = await invoke('path_state', { path: out });
   let replace = false;
+  if (!st.readable) {
+    return oops(`${env.os === 'windows' ? 'Windows' : 'This computer'} won't let Migration Assistant open ${out}. Another program may have made that folder with its own permissions. Click Change… and choose another place, ideally a USB drive.`);
+  }
   if (st.exists && !st.empty) {
     if (!st.isBackup) return oops(`${out} already has other files in it. Choose another place for the backup.`);
     replace = await T.dialog.ask(`There's already a backup in ${out}. Replace it with a new one?`, { title: 'Replace the old backup?', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Cancel' });

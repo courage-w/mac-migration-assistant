@@ -29,7 +29,7 @@ param(
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
-$AppVersion = '2.1.1'
+$AppVersion = '2.1.2'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 # Started as \\?\C:\...: Windows PowerShell's Join-Path can't take a drive from that form.
 if ("$ScriptDir".StartsWith('\\?\UNC\')) { $ScriptDir = '\\' + $ScriptDir.Substring(8) }
@@ -89,6 +89,7 @@ $script:Next = New-Object System.Collections.Generic.List[string]
 $script:AppFile = ''
 $script:Warnings = 0; $script:Failures = 0; $script:Conflicts = 0; $script:Files = 0; $script:Same = 0; $script:Repos = 0
 $script:LastConflict = $null
+$script:Partial = $false   # set when a copy had to leave out files or folders it couldn't read
 
 function Write-Log([string]$m) { try { [IO.File]::AppendAllText($script:Log, (Get-Date -Format 'HH:mm:ss') + " $m`n") } catch { } }
 # MIGRATE_UI=1: the desktop app is reading. Every message becomes one line
@@ -161,7 +162,34 @@ function Test-Dir([string]$p) { return [IO.Directory]::Exists((LongPath $p)) }
 function Test-File([string]$p) { return [IO.File]::Exists((LongPath $p)) }
 function Test-Any([string]$p) { return (Test-Dir $p) -or (Test-File $p) }
 function New-Dir([string]$p) { [void][IO.Directory]::CreateDirectory((LongPath $p)) }
-function Test-DirEmpty([string]$p) { return -not ([IO.Directory]::EnumerateFileSystemEntries((LongPath $p)) | Select-Object -First 1) }
+# A folder Windows won't let this account open (another program or another user made it
+# with its own permissions, or it's a protected system folder) must never stop a run.
+function Test-Readable([string]$p) {
+  try { [void]([IO.Directory]::EnumerateFileSystemEntries((LongPath $p)) | Select-Object -First 1); return $true }
+  catch { Write-Log "can't open ${p}: $($_.Exception.Message)"; return $false }
+}
+# One it can't open counts as not empty, so nothing treats it as safe to use or delete.
+function Test-DirEmpty([string]$p) {
+  try { return -not ([IO.Directory]::EnumerateFileSystemEntries((LongPath $p)) | Select-Object -First 1) }
+  catch { Write-Log "can't open ${p}: $($_.Exception.Message)"; return $false }
+}
+# Full paths of every file under ROOT, not following junctions or links. Folders it can't
+# open are left out, logged and flagged in $script:Partial instead of stopping the copy.
+function Get-FilesSafe([string]$root) {
+  $stack = New-Object System.Collections.Generic.Stack[string]
+  $stack.Push($root)
+  while ($stack.Count) {
+    $d = $stack.Pop()
+    try { $files = [IO.Directory]::GetFiles($d); $dirs = [IO.Directory]::GetDirectories($d) }
+    catch { $script:Partial = $true; Write-Log "skipped ${d}: $($_.Exception.Message)"; continue }
+    foreach ($f in $files) { $f }
+    foreach ($s in $dirs) {
+      $attr = [IO.FileAttributes]::Normal
+      try { $attr = [IO.File]::GetAttributes($s) } catch { }
+      if (-not ($attr -band [IO.FileAttributes]::ReparsePoint)) { $stack.Push($s) }
+    }
+  }
+}
 function Get-Files([string]$dir) {
   # Relative paths of every file under DIR.
   $root = (LongPath $dir).TrimEnd('\', '/')
@@ -214,7 +242,11 @@ function Test-SameFile([string]$a, [string]$b) {
 function Lock-Path([string]$p, [switch]$Tree) {
   if ($DryRun) { return }
   if ($OnWindows -and (Get-Command icacls.exe -ErrorAction SilentlyContinue)) {
-    $grant = if ($Tree) { "${env:USERNAME}:(OI)(CI)F" } else { "${env:USERNAME}:F" }
+    # Grant by SID, not by name: a renamed account, or a name that matches another
+    # account, can resolve to someone else and lock this user out of their own backup.
+    $who = "${env:USERNAME}"
+    try { $who = '*' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { }
+    $grant = if ($Tree) { "${who}:(OI)(CI)F" } else { "${who}:F" }
     & icacls.exe $p /inheritance:r /grant:r $grant /Q 2>&1 | Out-Null
   } elseif (-not $OnWindows) {
     if ($Tree) { & chmod -R go-rwx $p 2>$null } else { & chmod 600 $p 2>$null }
@@ -246,11 +278,15 @@ function Copy-Tree([string]$src, [string]$dst, [string[]]$xd = @(), [string[]]$x
     if ($xd.Count) { $a += '/XD'; $a += $xd }
     if ($xf.Count) { $a += '/XF'; $a += $xf }
     & robocopy.exe @a 2>&1 | ForEach-Object { Write-Log "robocopy: $_" }
-    return ($LASTEXITCODE -lt 8)   # robocopy: 0-7 mean success
+    # robocopy: 0-7 mean success, 8-15 that some files couldn't be copied (the log names
+    # them), 16 and up that nothing could be done.
+    if ($LASTEXITCODE -ge 16) { return $false }
+    if ($LASTEXITCODE -ge 8) { $script:Partial = $true }
+    return $true
   }
   try {
     $root = (Get-FullPath $src).TrimEnd('\', '/')
-    foreach ($f in [IO.Directory]::EnumerateFiles($root, '*', [IO.SearchOption]::AllDirectories)) {
+    foreach ($f in (Get-FilesSafe $root)) {
       $rel = $f.Substring($root.Length + 1)
       $parts = $rel -split '[\\/]'
       $skip = $false
@@ -258,16 +294,19 @@ function Copy-Tree([string]$src, [string]$dst, [string[]]$xd = @(), [string[]]$x
       foreach ($x in $xf) { if ($parts[-1] -like $x) { $skip = $true } }
       if ($skip) { continue }
       $t = J $dst $rel
-      New-Dir (Split-Path -Parent $t)
-      [IO.File]::Copy($f, $t, $true)
+      try { New-Dir (Split-Path -Parent $t); [IO.File]::Copy($f, $t, $true) }
+      catch { $script:Partial = $true; Write-Log "skipped ${f}: $($_.Exception.Message)" }
     }
     return $true
   } catch { Write-Log "copy failed: $_"; return $false }
 }
 
+function Get-Attr([string]$p) { try { return [IO.File]::GetAttributes((LongPath $p)) } catch { return [IO.FileAttributes]::Normal } }
+
 function Find-Items {
   $items = New-Object System.Collections.Generic.List[object]
   function Add([string]$hint, [string]$rel, [string]$label, [string]$src) {
+    if ((Test-Dir $src) -and -not (Test-Readable $src)) { Warn "Skipped ${label}: Windows won't let this account open $src"; return }
     $items.Add([pscustomobject]@{ Hint = $hint; Rel = $rel; Label = $label; Src = $src })
   }
   foreach ($f in $DotfileNames) { if (Test-File (J $HomeDir $f)) { Add 'dotfiles' 'Configs/dotfiles' 'Dotfiles' $HomeDir; break } }
@@ -333,7 +372,9 @@ function Find-Items {
     $queue.Enqueue(@($r, 0))
     while ($queue.Count) {
       $cur = $queue.Dequeue()
-      foreach ($d in [IO.Directory]::GetDirectories($cur[0])) {
+      try { $subs = [IO.Directory]::GetDirectories($cur[0]) }
+      catch { Warn "Skipped $($cur[0]) while looking for projects: Windows won't let this account open it"; continue }
+      foreach ($d in $subs) {
         $name = Split-Path -Leaf $d
         if ($name -eq '.git') { continue }
         if (Test-Any (J $d '.git')) {
@@ -343,7 +384,7 @@ function Find-Items {
             $rel = $d.Substring($r.Length + 1).Replace('\', '/')
             if (-not ($items | Where-Object { $_.Rel -eq "Projects/$rel" })) { Add 'projects' "Projects/$rel" (Split-Path -Leaf $d) $d }
           }
-        } elseif ($cur[1] -lt 3 -and $ExclProject -notcontains $name -and -not ((Get-Item -LiteralPath $d -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        } elseif ($cur[1] -lt 3 -and $ExclProject -notcontains $name -and -not ((Get-Attr $d) -band [IO.FileAttributes]::ReparsePoint)) {
           $queue.Enqueue(@($d, $cur[1] + 1))
         }
       }
@@ -418,6 +459,63 @@ function Write-Manifest([string]$out) {
   Write-Text (J $out 'MANIFEST.sha256') $sb.ToString()
 }
 
+# ------------------------------------------------------- where it goes
+
+function Test-SameDrive([string]$o) {
+  try { return [IO.Path]::GetPathRoot((Get-FullPath $o)) -ieq [IO.Path]::GetPathRoot((Get-FullPath $HomeDir)) } catch { return $false }
+}
+# Ask for another place. A drive letter alone, or a folder that isn't a backup, gets a
+# migration_backup folder inside it, as the desktop app does.
+function Read-Out {
+  $a = Read-Host '  ? Where should the backup go instead? For a USB drive type its letter, like E:  (Enter to stop)'
+  if ([string]::IsNullOrWhiteSpace($a)) { Die 'Stopped. Nothing was backed up.' }
+  $a = $a.Trim().Trim('"')
+  if ($a -match '^[A-Za-z]:$') { $a += '\' }
+  $a = Get-FullPath $a
+  if ((Split-Path -Leaf $a) -ine 'migration_backup' -and -not (Test-File (J $a 'restore-map.tsv'))) { $a = J $a 'migration_backup' }
+  return $a
+}
+# Why OUT can't take the backup, or nothing if it can. Agreeing to replace an old backup
+# there deletes it, last, once OUT is known to be writable.
+function Get-OutProblem([string]$o) {
+  $old = $false
+  if (Test-Dir $o) {
+    if (-not (Test-Readable $o)) { return "Windows won't let this account open $o. Another program, or another user on this PC, may have made it with its own permissions." }
+    if (-not (Test-DirEmpty $o)) {
+      if (-not (Test-File (J $o 'restore-map.tsv'))) { return "$o already has other files in it, and it isn't a backup." }
+      if (-not $Replace -and -not (Ask "Replace the old backup in $o?" $false)) { return "There's already a backup in $o (add -Replace to replace it)." }
+      $old = $true
+    }
+  }
+  $probe = J $o ".mma-write-test-$PID"
+  try { New-Dir $o; Write-Text $probe 'x'; [IO.File]::Delete((LongPath $probe)) }
+  catch { Write-Log "can't write to ${o}: $($_.Exception.Message)"; return "Windows won't let this account save files in $o." }
+  if ($old) {
+    try { Get-ChildItem -LiteralPath $o -Force | Remove-Item -Recurse -Force }
+    catch { Write-Log "can't remove old backup in ${o}: $_"; return "Windows wouldn't let this account delete the old backup in $o, so part of it may still be there." }
+  }
+  return $null
+}
+# The place the backup goes: explain any problem and, when someone can answer, ask for
+# another place instead of stopping. Returns the full path, ready and empty.
+function Select-Out([string]$o) {
+  $warnedDrive = $false
+  while ($true) {
+    if (-not $warnedDrive -and (Test-SameDrive $o)) {
+      $warnedDrive = $true
+      Warn "The backup will be on the same drive as your files ($([IO.Path]::GetPathRoot($o))). Copy it to a USB drive or another computer before you reset or format this PC, or it goes too."
+      if (-not $UI -and (Test-Interactive) -and (Ask 'Save it straight to a USB drive or another drive instead?' $false)) { $o = Read-Out; continue }
+    }
+    $problem = Get-OutProblem $o
+    if (-not $problem) { return $o }
+    if ($UI) { Die "$problem Choose another place for the backup, ideally a USB drive." }
+    if (-not (Test-Interactive)) { Die "$problem Choose another place with -Out, ideally a USB drive (for example -Out E:\migration_backup)." }
+    Warn $problem
+    $o = Read-Out
+    $warnedDrive = $false
+  }
+}
+
 function Invoke-Backup {
   if (-not $Out) { $Out = J $HomeDir 'migration_backup' }
   $Out = Get-FullPath $Out
@@ -447,12 +545,9 @@ function Invoke-Backup {
     Write-Host ''; return
   }
 
-  if ((Test-Dir $Out) -and -not (Test-DirEmpty $Out)) {
-    if (-not (Test-File (J $Out 'restore-map.tsv'))) { Die "$Out exists and isn't a backup. Pick another place with -Out." }
-    if (-not $Replace -and -not (Ask "Replace the old backup in $Out?" $false)) { Die 'Stopped. Move the old backup or use -Out.' }
-    Remove-Item -LiteralPath $Out -Recurse -Force
-  }
-  New-Dir $Out
+  $Out = Select-Out $Out
+  $items = @($items | Where-Object { -not ($_.Src + '\').StartsWith($Out + '\', [StringComparison]::OrdinalIgnoreCase) })
+  if (-not $items.Count) { Die 'Nothing left to back up.' }
   Lock-Path $Out -Tree
   try {
     $free = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Out))).AvailableFreeSpace
@@ -464,9 +559,12 @@ function Invoke-Backup {
   $map = New-Object Text.StringBuilder; $n = 0; $i = 0
   foreach ($it in $items) {
     $i++; if ($UI) { Ev progress $i $items.Count $it.Label }
-    $okay = $false
+    $okay = $false; $script:Partial = $false
     try { $okay = Backup-Item $it $Out } catch { Write-Log "$($it.Label): $_" }
-    if ($okay) { [void]$map.Append("$($it.Hint)`t$($it.Rel)`t$($it.Label)`t$($it.Src)`n"); Ok $it.Label; $n++ }
+    if ($okay) {
+      [void]$map.Append("$($it.Hint)`t$($it.Rel)`t$($it.Label)`t$($it.Src)`n"); $n++
+      if ($script:Partial) { Warn "$($it.Label): some files or folders couldn't be read, so they were left out (the log names them: $script:Log)" } else { Ok $it.Label }
+    }
     else { Fail "$($it.Label) couldn't be copied (details in $script:Log)" }
   }
   Write-Text (J $Out 'restore-map.tsv') $map.ToString()
@@ -569,7 +667,8 @@ function Place([string]$src, [string]$dst) {
 
 function Remove-EmptyDirs([string]$d) {
   if (-not (Test-Dir $d)) { return }
-  foreach ($s in [IO.Directory]::GetDirectories((LongPath $d))) { Remove-EmptyDirs $s }
+  $subs = @(); try { $subs = [IO.Directory]::GetDirectories((LongPath $d)) } catch { Write-Log "can't open ${d}: $($_.Exception.Message)"; return }
+  foreach ($s in $subs) { Remove-EmptyDirs $s }
   if (Test-DirEmpty $d) { try { [IO.Directory]::Delete((LongPath $d)) } catch { } }
 }
 
@@ -1234,10 +1333,14 @@ try {
   if ($Command -eq 'backup') { Invoke-Backup } else { Invoke-Restore }
 } catch {
   # Anything unexpected: say what and where, instead of a console window that just vanishes.
-  Write-Host ''
-  Write-Host "$($Glyph.fail) Something went wrong: $($_.Exception.Message)" -ForegroundColor Red
-  Write-Host "  at $($_.InvocationInfo.PositionMessage)" -ForegroundColor DarkGray
+  $msg = $_.Exception.Message
+  $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+  if ($e -is [UnauthorizedAccessException]) { $msg = "Windows wouldn't let this account open a file or folder it needed. $($e.Message)" }
   Write-Log "CRASH $_ $($_.ScriptStackTrace)"
+  if ($UI) { Ev die "Something went wrong: $msg (details in $script:Log)"; exit 1 }
+  Write-Host ''
+  Write-Host "$($Glyph.fail) Something went wrong: $msg" -ForegroundColor Red
+  Write-Host "  at $($_.InvocationInfo.PositionMessage)" -ForegroundColor DarkGray
   Write-Host "  Log: $script:Log" -ForegroundColor DarkGray
   exit 1
 }
