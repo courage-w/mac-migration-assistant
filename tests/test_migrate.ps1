@@ -81,14 +81,15 @@ try {
   Write-Host ''; Write-Host 'A backup folder this account cannot open'
   $locked = Join-Path $Work 'locked\migration_backup'
   Put "$locked\stray.txt" 'x'
-  & icacls.exe $locked /inheritance:r /Q | Out-Null
+  # Deny listing to this account. (Removing inheritance isn't enough: the temp folder's grants are explicit.)
+  & icacls.exe $locked /deny "${env:USERNAME}:(RD)" /Q | Out-Null
   Run $src @('backup', '-Out', $locked, '-Yes')
   Check 'stops with exit 1 instead of crashing' { $script:Rc -eq 1 -and $script:Out -notmatch 'Something went wrong' }
   if ($script:Rc -ne 1) { Write-Host $script:Out }
   # Depending on what Windows lets it see, the folder reads as one it can't open or can't write to.
   Check 'says why and to choose another place' { $script:Out -match "won't let this account (open|save files in)" -and $script:Out -match 'USB drive' }
   if (-not ($script:Out -match "won't let this account (open|save files in)")) { Write-Host $script:Out; & icacls.exe $locked }
-  & icacls.exe $locked /grant "${env:USERNAME}:(OI)(CI)F" /Q | Out-Null
+  & icacls.exe $locked /remove:d "${env:USERNAME}" /Q | Out-Null
 
   Write-Host ''; Write-Host 'Windows -> Windows'
   $dst = Join-Path $Work 'dst'
