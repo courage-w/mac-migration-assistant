@@ -87,7 +87,7 @@ try {
   if ($script:Rc -ne 1) { Write-Host $script:Out }
   # Depending on what Windows lets it see, the folder reads as one it can't open or can't write to.
   Check 'says why and to choose another place' { $script:Out -match "won't let this account (open|save files in)" -and $script:Out -match 'USB drive' }
-  if (-not ($script:Out -match 'USB drive')) { Write-Host $script:Out }
+  if (-not ($script:Out -match "won't let this account (open|save files in)")) { Write-Host $script:Out; & icacls.exe $locked }
   & icacls.exe $locked /grant "${env:USERNAME}:(OI)(CI)F" /Q | Out-Null
 
   Write-Host ''; Write-Host 'Windows -> Windows'
