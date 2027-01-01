@@ -85,7 +85,9 @@ try {
   Run $src @('backup', '-Out', $locked, '-Yes')
   Check 'stops with exit 1 instead of crashing' { $script:Rc -eq 1 -and $script:Out -notmatch 'Something went wrong' }
   if ($script:Rc -ne 1) { Write-Host $script:Out }
-  Check 'says why and to choose another place' { $script:Out -match "won't let this account open" -and $script:Out -match 'USB drive' }
+  # Depending on what Windows lets it see, the folder reads as one it can't open or can't write to.
+  Check 'says why and to choose another place' { $script:Out -match "won't let this account (open|save files in)" -and $script:Out -match 'USB drive' }
+  if (-not ($script:Out -match 'USB drive')) { Write-Host $script:Out }
   & icacls.exe $locked /grant "${env:USERNAME}:(OI)(CI)F" /Q | Out-Null
 
   Write-Host ''; Write-Host 'Windows -> Windows'

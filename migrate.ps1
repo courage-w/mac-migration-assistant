@@ -489,7 +489,7 @@ function Get-OutProblem([string]$o) {
   }
   $probe = J $o ".mma-write-test-$PID"
   try { New-Dir $o; Write-Text $probe 'x'; [IO.File]::Delete((LongPath $probe)) }
-  catch { Write-Log "can't write to ${o}: $($_.Exception.Message)"; return "Windows won't let this account save files in $o." }
+  catch { Write-Log "can't write to ${o}: $($_.Exception.Message)"; return "Windows won't let this account save files in $o. Another program, or another user on this PC, may have made it with its own permissions." }
   if ($old) {
     try { Get-ChildItem -LiteralPath $o -Force | Remove-Item -Recurse -Force }
     catch { Write-Log "can't remove old backup in ${o}: $_"; return "Windows wouldn't let this account delete the old backup in $o, so part of it may still be there." }
