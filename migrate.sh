@@ -23,7 +23,7 @@
 set -u
 set -o pipefail
 
-VERSION="2.1.1"
+VERSION="2.1.2"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # ─────────────────────────────── options ────────────────────────────────

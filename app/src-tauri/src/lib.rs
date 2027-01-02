@@ -58,6 +58,9 @@ struct PathState {
     exists: bool,
     is_backup: bool,
     empty: bool,
+    /// False for a folder this account isn't allowed to open, e.g. one another
+    /// program made with its own permissions.
+    readable: bool,
 }
 
 fn this_os() -> &'static str {
@@ -115,13 +118,20 @@ fn read_backup(dir: String, state: State<AppState>) -> Result<backup::BackupInfo
 
 #[tauri::command]
 fn path_state(path: String) -> PathState {
-    let p = Path::new(&path);
+    path_state_of(Path::new(&path))
+}
+
+fn path_state_of(p: &Path) -> PathState {
+    let listing = std::fs::read_dir(p);
     PathState {
         exists: p.exists(),
         is_backup: p.join("restore-map.tsv").is_file(),
-        empty: std::fs::read_dir(p)
-            .map(|mut r| r.next().is_none())
-            .unwrap_or(true),
+        readable: listing.is_ok() || !p.is_dir(),
+        // A folder it can't list isn't treated as empty: that's how a locked one got through.
+        empty: match listing {
+            Ok(mut r) => r.next().is_none(),
+            Err(_) => !p.exists(),
+        },
     }
 }
 
@@ -364,4 +374,40 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Migration Assistant");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_folder_is_empty_and_usable() {
+        let t = tempfile::tempdir().unwrap();
+        let s = path_state_of(&t.path().join("migration_backup"));
+        assert!(!s.exists && s.empty && s.readable && !s.is_backup);
+    }
+
+    #[test]
+    fn an_empty_folder_is_empty() {
+        let t = tempfile::tempdir().unwrap();
+        let s = path_state_of(t.path());
+        assert!(s.exists && s.empty && s.readable);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_it_cant_open_is_neither_empty_nor_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("locked");
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(d.join("x"), "x").unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let can_still_read = std::fs::read_dir(&d).is_ok(); // root ignores permissions
+        let s = path_state_of(&d);
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if !can_still_read {
+            assert!(s.exists && !s.readable && !s.empty);
+        }
+    }
 }
